@@ -108,6 +108,7 @@ export interface Platform {
   confirmCloseWindow(quit: boolean): Promise<void>
   checkForUpdate(allowPrerelease?: boolean): Promise<UpdateSnapshot>
   downloadUpdate(source?: UpdateDownloadSource): Promise<void>
+  cancelUpdate(): Promise<void>
   installUpdate(): Promise<void>
   onUpdateEvent(callback: (snapshot: UpdateSnapshot) => void): () => void
 }

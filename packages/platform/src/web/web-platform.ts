@@ -703,6 +703,10 @@ export class WebPlatform implements Platform {
     throw new Error('UNSUPPORTED')
   }
 
+  async cancelUpdate(): Promise<void> {
+    throw new Error('UNSUPPORTED')
+  }
+
   async installUpdate(): Promise<void> {
     throw new Error('UNSUPPORTED')
   }

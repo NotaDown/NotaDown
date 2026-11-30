@@ -262,6 +262,10 @@ async function dispatch(
       await updateService.download(source)
       return undefined
     }
+    case 'cancelUpdate':
+      if (!updateService) throw new Error('UNSUPPORTED')
+      updateService.cancel()
+      return undefined
     case 'installUpdate':
       if (!updateService) throw new Error('UNSUPPORTED')
       allowAppQuit()

@@ -11,6 +11,7 @@ import {
   createUpdateService,
   getUnsupportedReason,
   parseReleaseFeed,
+  type UpdateCancellationToken,
   type UpdateCheckResultLike,
   type UpdateFeedOptions,
   type UpdaterAdapter,
@@ -37,6 +38,11 @@ const missingChannelError = () =>
     code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND',
   })
 
+class FakeCancellationToken implements UpdateCancellationToken {
+  cancel = vi.fn()
+  dispose = vi.fn()
+}
+
 class FakeUpdater implements UpdaterAdapter {
   autoDownload = true
   autoInstallOnAppQuit = false
@@ -44,7 +50,9 @@ class FakeUpdater implements UpdaterAdapter {
   updateInfoAndProvider: UpdaterAdapter['updateInfoAndProvider'] = null
   disableDifferentialDownload = false
   checkForUpdates = vi.fn<() => Promise<UpdateCheckResultLike | null>>(async () => null)
-  downloadUpdate = vi.fn<() => Promise<unknown>>(async () => undefined)
+  downloadUpdate = vi.fn<(cancellationToken?: UpdateCancellationToken) => Promise<unknown>>(
+    async () => undefined,
+  )
   quitAndInstall = vi.fn<(isSilent?: boolean, isForceRunAfter?: boolean) => void>()
   setFeedURL = vi.fn<(options: string | UpdateFeedOptions) => void>()
 
@@ -78,15 +86,23 @@ function setup(
 ) {
   const updater = new FakeUpdater()
   const events: UpdateSnapshot[] = []
+  const cancellationTokens: FakeCancellationToken[] = []
   const service = createUpdateService(
     updater,
     runtime(overrides),
     (snapshot) => {
       events.push(snapshot)
     },
-    options,
+    {
+      ...options,
+      createCancellationToken: () => {
+        const token = new FakeCancellationToken()
+        cancellationTokens.push(token)
+        return token
+      },
+    },
   )
-  return { updater, service, events }
+  return { updater, service, events, cancellationTokens }
 }
 
 function provideUpdateFiles(updater: FakeUpdater, version = '1.3.0'): void {
@@ -574,6 +590,78 @@ describe('createUpdateService', () => {
 
     updater.emit('update-downloaded', { version: '1.3.0' })
     expect(service.getState()).toMatchObject({ status: 'downloaded', progress: 1 })
+  })
+
+  it('cancels an active download without falling back or reporting an error', async () => {
+    const { updater, service, cancellationTokens } = setup()
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    let rejectDownload: (error: Error) => void = () => {}
+    updater.downloadUpdate.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectDownload = reject
+        }),
+    )
+
+    const pending = service.download()
+    service.cancel()
+
+    expect(service.getState()).toMatchObject({ status: 'cancelling', error: null })
+    expect(cancellationTokens[0].cancel).toHaveBeenCalledOnce()
+    updater.emit('download-progress', {
+      percent: 75,
+      transferred: 750,
+      total: 1000,
+      bytesPerSecond: 100,
+    })
+    expect(service.getState()).toMatchObject({ status: 'cancelling', progress: 0 })
+
+    rejectDownload(new Error('cancelled'))
+    await expect(pending).resolves.toBeUndefined()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(cancellationTokens[0].dispose).toHaveBeenCalledOnce()
+    expect(service.getState()).toMatchObject({
+      status: 'available',
+      progress: null,
+      transferred: null,
+      total: null,
+      bytesPerSecond: null,
+      error: null,
+    })
+
+    updater.downloadUpdate.mockResolvedValue(undefined)
+    await service.download()
+    expect(cancellationTokens).toHaveLength(2)
+  })
+
+  it('aborts mirror probes when a download is cancelled', async () => {
+    const { updater, service } = setup()
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+    const fetchMock = vi.fn(
+      (_input: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          })
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = service.download('mirror')
+    service.cancel()
+    await expect(pending).resolves.toBeUndefined()
+
+    expect(fetchMock).toHaveBeenCalled()
+    for (const call of fetchMock.mock.calls) {
+      expect((call[1] as RequestInit).signal?.aborted).toBe(true)
+    }
+    expect(updater.downloadUpdate).not.toHaveBeenCalled()
+    expect(service.getState()).toMatchObject({ status: 'available', error: null })
   })
 
   it('refuses to download without an available update', async () => {

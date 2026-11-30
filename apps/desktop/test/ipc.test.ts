@@ -190,6 +190,7 @@ describe('registerIpcHandlers', () => {
       getState: vi.fn(),
       check: vi.fn(),
       download: vi.fn(async () => undefined),
+      cancel: vi.fn(),
       install: vi.fn(),
     }
     registerIpcHandlers(undefined, undefined, updateService)
@@ -200,6 +201,9 @@ describe('registerIpcHandlers', () => {
 
     await invoke('downloadUpdate')
     expect(updateService.download).toHaveBeenLastCalledWith('auto')
+
+    await invoke('cancelUpdate')
+    expect(updateService.cancel).toHaveBeenCalledOnce()
   })
 
   it('recreates the window when requested', async () => {

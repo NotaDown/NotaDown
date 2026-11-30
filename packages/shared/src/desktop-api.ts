@@ -108,6 +108,7 @@ export interface DesktopInvokeMap {
   closeWindow: { args: [quit: boolean]; result: void }
   checkForUpdate: { args: [allowPrerelease?: boolean]; result: UpdateSnapshot }
   downloadUpdate: { args: [source?: UpdateDownloadSource]; result: void }
+  cancelUpdate: { args: []; result: void }
   installUpdate: { args: []; result: void }
 }
 

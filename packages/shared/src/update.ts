@@ -3,6 +3,7 @@ export type UpdateStatus =
   | 'checking'
   | 'available'
   | 'downloading'
+  | 'cancelling'
   | 'downloaded'
   | 'not-available'
   | 'error'

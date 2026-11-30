@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater, CancellationToken } from 'electron-updater'
 import { UPDATE_METADATA_BASE_URL, type UpdateSnapshot } from '@notadown/shared'
 import {
   createUpdateService,
@@ -35,6 +35,9 @@ export function createDesktopUpdateService(
       appImage: Boolean(process.env.APPIMAGE),
     },
     onChange,
-    { metadataBaseUrl: UPDATE_METADATA_BASE_URL },
+    {
+      metadataBaseUrl: UPDATE_METADATA_BASE_URL,
+      createCancellationToken: () => new CancellationToken(),
+    },
   )
 }

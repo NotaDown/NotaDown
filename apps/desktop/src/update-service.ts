@@ -64,13 +64,18 @@ export interface UpdateCheckResultLike {
   updateInfo: UpdateInfoLike
 }
 
+export interface UpdateCancellationToken {
+  cancel(): void
+  dispose(): void
+}
+
 export interface UpdaterAdapter {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
   allowPrerelease: boolean
   on(event: string, listener: (...args: never[]) => void): unknown
   checkForUpdates(): Promise<UpdateCheckResultLike | null>
-  downloadUpdate(): Promise<unknown>
+  downloadUpdate(cancellationToken?: UpdateCancellationToken): Promise<unknown>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
   setFeedURL?(options: string | UpdateFeedOptions): void
   updateInfoAndProvider?: {
@@ -96,11 +101,13 @@ export interface UpdateService {
   getState(): UpdateSnapshot
   check(allowPrerelease?: boolean): Promise<UpdateSnapshot>
   download(source?: UpdateDownloadSource): Promise<void>
+  cancel(): void
   install(): void
 }
 
 export interface UpdateServiceOptions {
   metadataBaseUrl?: string | null
+  createCancellationToken: () => UpdateCancellationToken
 }
 
 export function getUnsupportedReason(
@@ -231,9 +238,10 @@ function raceMirrors(
   assetUrl: string,
   expectedSize: number | null,
   excluded: Set<string>,
+  signal: AbortSignal,
 ): Promise<string | null> {
   const candidates = UPDATE_MIRRORS.filter((mirror) => !excluded.has(mirror))
-  if (candidates.length === 0) return Promise.resolve(null)
+  if (candidates.length === 0 || signal.aborted) return Promise.resolve(null)
 
   return new Promise((resolve) => {
     let settled = false
@@ -241,13 +249,20 @@ function raceMirrors(
     const controllers = candidates.map(() => new AbortController())
     const timer = setTimeout(() => finish(null), MIRROR_PROBE_TIMEOUT_MS)
 
+    function onAbort(): void {
+      finish(null)
+    }
+
     function finish(mirror: string | null): void {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
       for (const controller of controllers) controller.abort()
       resolve(mirror)
     }
+
+    signal.addEventListener('abort', onAbort, { once: true })
 
     candidates.forEach((mirror, index) => {
       probeMirror(mirror, assetUrl, expectedSize, controllers[index].signal)
@@ -266,7 +281,7 @@ export function createUpdateService(
   updater: UpdaterAdapter,
   runtime: UpdateRuntime,
   onChange: (snapshot: UpdateSnapshot) => void,
-  options: UpdateServiceOptions = {},
+  options: UpdateServiceOptions,
 ): UpdateService {
   const unsupportedReason = getUnsupportedReason(runtime)
   const metadataBaseUrl =
@@ -319,6 +334,11 @@ export function createUpdateService(
   // the attempts that failed, not the outcome. Defer them until the last one.
   let fallbackActive = false
   let deferredError: string | null = null
+  let activeDownload: {
+    token: UpdateCancellationToken
+    mirrorAbort: AbortController
+    cancelled: boolean
+  } | null = null
 
   function resolveMirrorTarget(): { url: string; size: number | null } | null {
     const extension = assetExtension(runtime.platform)
@@ -363,7 +383,10 @@ export function createUpdateService(
     }
   }
 
-  async function downloadFromMirror(mirror: string): Promise<void> {
+  async function downloadFromMirror(
+    mirror: string,
+    token: UpdateCancellationToken,
+  ): Promise<void> {
     const restore = applyMirror(mirror)
     if (!restore) throw new Error('NO_UPDATE_AVAILABLE')
     const differential = updater.disableDifferentialDownload
@@ -371,7 +394,7 @@ export function createUpdateService(
     // is re-verified against the same SHA-512 from the GitHub channel file.
     updater.disableDifferentialDownload = true
     try {
-      await updater.downloadUpdate()
+      await updater.downloadUpdate(token)
     } finally {
       updater.disableDifferentialDownload = differential
       restore()
@@ -407,6 +430,7 @@ export function createUpdateService(
   })
 
   updater.on('download-progress', (progress: UpdateProgressLike) => {
+    if (activeDownload?.cancelled) return
     patch({
       status: 'downloading',
       progress: Math.max(0, Math.min(1, progress.percent / 100)),
@@ -417,6 +441,7 @@ export function createUpdateService(
   })
 
   updater.on('update-downloaded', (info: UpdateInfoLike) => {
+    if (activeDownload?.cancelled) return
     patch({
       status: 'downloaded',
       version: info.version,
@@ -428,6 +453,7 @@ export function createUpdateService(
   })
 
   updater.on('error', (error: Error) => {
+    if (activeDownload?.cancelled) return
     if (fallbackActive) {
       deferredError = errorMessage(error)
       return
@@ -497,6 +523,7 @@ export function createUpdateService(
     if (
       state.status === 'checking' ||
       state.status === 'downloading' ||
+      state.status === 'cancelling' ||
       state.status === 'downloaded'
     ) {
       return snapshot()
@@ -607,9 +634,21 @@ export function createUpdateService(
   }
 
   async function download(source: UpdateDownloadSource = 'auto'): Promise<void> {
-    if (state.status === 'downloading' || state.status === 'downloaded') return
+    if (
+      state.status === 'downloading' ||
+      state.status === 'cancelling' ||
+      state.status === 'downloaded'
+    ) {
+      return
+    }
     if (state.status !== 'available') throw new Error('NO_UPDATE_AVAILABLE')
 
+    const operation = {
+      token: options.createCancellationToken(),
+      mirrorAbort: new AbortController(),
+      cancelled: false,
+    }
+    activeDownload = operation
     const resolved = resolveMirrorTarget()
     patch({
       status: 'downloading',
@@ -638,10 +677,10 @@ export function createUpdateService(
       )
       if (!skipDirect) {
         try {
-          await updater.downloadUpdate()
+          await updater.downloadUpdate(operation.token)
           return
         } catch (directError) {
-          if (!target) throw directError
+          if (operation.cancelled || !target) throw directError
           lastError = directError
         }
       }
@@ -657,18 +696,25 @@ export function createUpdateService(
           total: null,
           bytesPerSecond: null,
         })
-        const mirror = await raceMirrors(target.url, target.size, tried)
+        const mirror = await raceMirrors(
+          target.url,
+          target.size,
+          tried,
+          operation.mirrorAbort.signal,
+        )
         if (!mirror) throw lastError
         tried.add(mirror)
         patch({ downloadUrl: `${mirror}/${target.url}` })
         try {
-          await downloadFromMirror(mirror)
+          await downloadFromMirror(mirror, operation.token)
           return
         } catch (error) {
+          if (operation.cancelled) throw error
           lastError = error
         }
       }
     } catch (error) {
+      if (operation.cancelled) return
       fallbackActive = false
       const message = deferredError ?? errorMessage(error)
       deferredError = null
@@ -682,9 +728,32 @@ export function createUpdateService(
       })
       throw error
     } finally {
+      if (activeDownload === operation) {
+        activeDownload = null
+        if (operation.cancelled) {
+          patch({
+            status: 'available',
+            progress: null,
+            transferred: null,
+            total: null,
+            bytesPerSecond: null,
+            error: null,
+          })
+        }
+      }
+      operation.token.dispose()
       fallbackActive = false
       deferredError = null
     }
+  }
+
+  function cancel(): void {
+    const operation = activeDownload
+    if (state.status !== 'downloading' || !operation) return
+    operation.cancelled = true
+    patch({ status: 'cancelling', bytesPerSecond: null })
+    operation.mirrorAbort.abort()
+    operation.token.cancel()
   }
 
   function install(): void {
@@ -696,6 +765,7 @@ export function createUpdateService(
     getState: snapshot,
     check,
     download,
+    cancel,
     install,
   }
 }

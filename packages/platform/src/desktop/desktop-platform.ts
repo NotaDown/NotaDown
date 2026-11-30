@@ -380,6 +380,10 @@ export class DesktopPlatform implements Platform {
     await this.bridge.invoke('downloadUpdate', source)
   }
 
+  async cancelUpdate(): Promise<void> {
+    await this.bridge.invoke('cancelUpdate')
+  }
+
   async installUpdate(): Promise<void> {
     await this.bridge.invoke('installUpdate')
   }

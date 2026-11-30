@@ -110,6 +110,8 @@ const message = computed(() => {
       return t('update.available')
     case 'downloading':
       return t('update.downloading')
+    case 'cancelling':
+      return t('update.cancelling')
     case 'downloaded':
       return update.installBlocked ? t('update.installBlocked') : t('update.downloaded')
     case 'error':
@@ -201,12 +203,19 @@ function formatBytes(value: number): string {
               :class="{
                 'update-status--error': status === 'error',
                 'update-status--busy':
-                  status === 'checking' || status === 'downloading',
+                  status === 'checking' ||
+                  status === 'downloading' ||
+                  status === 'cancelling',
               }"
               aria-live="polite"
             >
               <span
-                v-if="status === 'checking' || status === 'downloading' || update.installing"
+                v-if="
+                  status === 'checking' ||
+                  status === 'downloading' ||
+                  status === 'cancelling' ||
+                  update.installing
+                "
                 class="nd-spinner"
               />
               <p>{{ message }}</p>
@@ -224,7 +233,10 @@ function formatBytes(value: number): string {
               </template>
             </p>
 
-            <div v-if="status === 'downloading'" class="update-progress">
+            <div
+              v-if="status === 'downloading' || status === 'cancelling'"
+              class="update-progress"
+            >
               <div class="update-progress__bar">
                 <span :style="{ width: `${percent}%` }" />
               </div>
@@ -281,6 +293,19 @@ function formatBytes(value: number): string {
                 @click="update.download()"
               >
                 {{ t('update.update') }}
+              </button>
+            </template>
+            <template v-else-if="status === 'downloading' || status === 'cancelling'">
+              <button type="button" class="nd-btn" @click="close">
+                {{ t('update.close') }}
+              </button>
+              <button
+                type="button"
+                class="nd-btn nd-btn--primary"
+                :disabled="status === 'cancelling'"
+                @click="update.cancel()"
+              >
+                {{ status === 'cancelling' ? t('update.cancelling') : t('update.cancelDownload') }}
               </button>
             </template>
             <template v-else-if="status === 'downloaded'">

@@ -29,7 +29,9 @@ export const useUpdateStore = defineStore('update', () => {
     if (unsubscribe) return
     unsubscribe = platform.onUpdateEvent((next) => {
       snapshot.value = next
-      if (next.status === 'error') autoInstall = false
+      if (next.status === 'error' || next.status === 'cancelling' || next.status === 'available') {
+        autoInstall = false
+      }
       if (next.status === 'downloaded' && autoInstall) void install()
     })
   }
@@ -99,6 +101,15 @@ export const useUpdateStore = defineStore('update', () => {
     }
   }
 
+  async function cancel(): Promise<void> {
+    autoInstall = false
+    try {
+      await platform.cancelUpdate()
+    } catch (error) {
+      ui.toast('error', t('update.cancelFailed'), describeError(error))
+    }
+  }
+
   async function install(): Promise<boolean> {
     if (installing.value) return false
     installing.value = true
@@ -145,6 +156,7 @@ export const useUpdateStore = defineStore('update', () => {
     check,
     checkSilently,
     download,
+    cancel,
     install,
     startUpdate,
     dismissNotice,
