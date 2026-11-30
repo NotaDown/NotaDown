@@ -85,8 +85,7 @@ export const zhTW = {
   defaultApp: {
     title: '使用 NotaDown 開啟 Markdown 檔案',
     body: 'NotaDown 已加入 Markdown 檔案的右鍵「開啟方式」選單。雙擊檔案時要使用哪個程式，由系統的預設設定決定。',
-    steps:
-      '在 Windows 設定中把 .md 指定為使用 NotaDown；或以右鍵點選 Markdown 檔案 → 開啟方式 → 選擇其他應用程式 → 一律。',
+    steps: '在 Windows 設定中把 .md 指定為使用 NotaDown；或以右鍵點選 Markdown 檔案 → 開啟方式 → 選擇其他應用程式 → 一律。',
     openSettings: '開啟系統設定',
     notNow: '暫不設定',
     openFailed: '無法開啟 Windows 設定。',
@@ -429,8 +428,7 @@ export const zhTW = {
       assetsDir: 'assets 目錄名稱',
       globalDir: '附件目錄名稱',
       pattern: '圖片檔案名稱格式',
-      patternHint:
-        "可用佔位符：{'${documentName}'}、{'${originalName}'}、{'${timestamp}'}、{'${date}'}、{'${time}'}、{'${random}'}、{'${index}'}。",
+      patternHint: "可用佔位符：{'${documentName}'}、{'${originalName}'}、{'${timestamp}'}、{'${date}'}、{'${time}'}、{'${random}'}、{'${index}'}。",
       patternPreview: '範例',
       defaultExtension: '新增檔案副檔名',
       base64Warning: '嵌入圖片會讓文件顯著變大，不建議用於日常筆記。',
