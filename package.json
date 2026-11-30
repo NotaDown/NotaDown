@@ -4,7 +4,7 @@
   "private": true,
   "description": "An offline-first Markdown editor inspired by distraction-free writing",
   "license": "MIT",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=22"
   },
@@ -18,7 +18,8 @@
     "test": "pnpm -r --if-present test",
     "changelog": "node scripts/changelog.mjs",
     "update-metadata": "node scripts/update-metadata.mjs",
-    "screenshot:readme": "node examples/readme-screenshot/capture.mjs"
+    "screenshot:readme": "node examples/readme-screenshot/capture.mjs",
+    "update-package-manager": "pnpm self-update"
   },
   "devDependencies": {
     "changelogen": "^0.6.2",
