@@ -2,6 +2,13 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.2
+
+### 🩹 Bug Fixes
+
+- Speed up launch when opening md files via double-click (2788785)
+
+
 ## v0.4.0-alpha.1
 
 ### 🚀 Features

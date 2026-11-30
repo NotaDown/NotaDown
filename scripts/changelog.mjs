@@ -24,19 +24,39 @@ if (new RegExp(`^## v${escapeRegExp(version)}\\s*$`, 'm').test(changelog)) {
   process.exit(1)
 }
 
-// Start from the newest version that has both a CHANGELOG section and a tag, so commits tagged without a section are
-// never skipped. The pattern stops at the first hyphen, so a prerelease section (`## v0.2.0-beta.1`) never matches a
-// tag: the anchor stays on the last stable release, and every prerelease plus the final release describe the whole
-// unreleased range.
-const from =
-  [...changelog.matchAll(/^##\s+(v?[\d.]+)/gm)]
-    .map((match) => match[1])
-    .find((tag) => gitRefExists(tag)) ||
-  // The fallback skips prerelease tags too, otherwise the final release would only describe its last prerelease.
-  git(['tag', '--sort=-creatordate'])
-    .split(/\r?\n/)
-    .find((tag) => tag !== '' && !tag.includes('-')) ||
-  git(['rev-list', '--max-parents=0', 'HEAD'])
+// A prerelease version keeps the suffix (e.g. -alpha.1, -beta.2, -rc.3); anything else is stable.
+const isPrerelease = (v) => v.includes('-')
+
+// CHANGELOG section headers carry the full version (e.g. `## v0.4.0-alpha.1`),
+// so we need a regex that captures prerelease suffixes too.
+const changelogVersions = [...changelog.matchAll(/^##\s+(v[\d][\w.+-]*)/gm)].map((m) => m[1])
+
+const currentTag = `v${version}`
+let from
+if (isPrerelease(currentTag)) {
+  // Prerelease -> find the most recent CHANGELOG section that already has a
+  // matching git tag, skipping the version currently being generated. This gives
+  // us only the commits added since the last release (prerelease or stable).
+  from = changelogVersions.find(
+    (v) => v !== currentTag && gitRefExists(v),
+  )
+} else {
+  // Stable -> find the last *stable* CHANGELOG section with a matching tag,
+  // skipping prereleases so the final release describes the full range from
+  // the previous stable.
+  from = changelogVersions.find(
+    (v) => !isPrerelease(v) && v !== currentTag && gitRefExists(v),
+  )
+}
+
+// Fallback to git tags directly (CHANGELOG may be empty or newly bootstrapped).
+if (!from) {
+  from =
+    git(['tag', '--sort=-creatordate'])
+      .split(/\r?\n/)
+      .find((tag) => tag !== '' && (isPrerelease(currentTag) ? true : !isPrerelease(tag))) ||
+    git(['rev-list', '--max-parents=0', 'HEAD'])
+}
 
 const config = await loadChangelogConfig(cwd, {
   from,
