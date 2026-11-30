@@ -11,6 +11,9 @@
   "scripts": {
     "dev": "pnpm --filter @notadown/web dev",
     "dev:desktop": "concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @notadown/web dev\" \"wait-on http://127.0.0.1:5813 && pnpm --filter @notadown/desktop dev\"",
+    "dev:desktop:mock-update:available": "cross-env NOTADOWN_MOCK_UPDATE=available pnpm dev:desktop",
+    "dev:desktop:mock-update:none": "cross-env NOTADOWN_MOCK_UPDATE=none pnpm dev:desktop",
+    "dev:desktop:mock-update:error": "cross-env NOTADOWN_MOCK_UPDATE=error pnpm dev:desktop",
     "build": "pnpm --filter @notadown/web build",
     "build:desktop": "pnpm --filter @notadown/web build:desktop && pnpm --filter @notadown/desktop build",
     "package:desktop": "pnpm --filter @notadown/web build:desktop && pnpm --filter @notadown/desktop package",
@@ -24,6 +27,7 @@
   "devDependencies": {
     "changelogen": "^0.6.2",
     "concurrently": "^10.0.7",
+    "cross-env": "^10.1.0",
     "wait-on": "^9.5.1"
   }
 }
