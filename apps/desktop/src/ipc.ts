@@ -6,6 +6,7 @@ import {
   type HistorySnapshotInput,
   type SearchOptions,
   type SessionState,
+  type UpdateChannel,
 } from '@notadown/shared'
 import {
   getWindowChrome,
@@ -252,9 +253,12 @@ async function dispatch(
       confirmWindowClose(window, args[0] === true)
       return undefined
 
-    case 'checkForUpdate':
+    case 'checkForUpdate': {
       if (!updateService) throw new Error('UNSUPPORTED')
-      return updateService.check(args[0] === true)
+      const channel: UpdateChannel | undefined =
+        args[1] === 'stable' || args[1] === 'alpha' ? args[1] : undefined
+      return updateService.check(args[0] === true, channel)
+    }
     case 'downloadUpdate': {
       if (!updateService) throw new Error('UNSUPPORTED')
       const source =

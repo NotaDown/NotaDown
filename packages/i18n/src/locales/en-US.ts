@@ -111,6 +111,8 @@ export const enUS = {
     upToDate: 'NotaDown is up to date.',
     available: 'A new version is available.',
     update: 'Update now',
+    updateTo: 'Update to {version}',
+    targetUnavailable: 'The selected version is no longer available. Check for updates again.',
     later: 'Later',
     manualDownload: 'Download manually',
     downloading: 'Downloading update…',

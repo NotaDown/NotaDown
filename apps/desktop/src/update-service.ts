@@ -4,6 +4,7 @@ import {
   GITHUB_RELEASES_URL,
   PROJECT_REPOSITORY,
   UPDATE_MIRRORS,
+  type UpdateChannel,
   type UpdateDownloadSource,
   type UpdateMetadataSource,
   type UpdateSnapshot,
@@ -99,7 +100,7 @@ export interface UpdateRuntime {
 
 export interface UpdateService {
   getState(): UpdateSnapshot
-  check(allowPrerelease?: boolean): Promise<UpdateSnapshot>
+  check(allowPrerelease?: boolean, channel?: UpdateChannel): Promise<UpdateSnapshot>
   download(source?: UpdateDownloadSource): Promise<void>
   cancel(): void
   install(): void
@@ -515,7 +516,10 @@ export function createUpdateService(
     return { result: await checkFirstPartyMetadata('latest'), channel: 'latest' }
   }
 
-  async function check(allowPrerelease = false): Promise<UpdateSnapshot> {
+  async function check(
+    allowPrerelease = false,
+    channel?: UpdateChannel,
+  ): Promise<UpdateSnapshot> {
     if (unsupportedReason) {
       patch({ status: 'unsupported', reason: unsupportedReason })
       return snapshot()
@@ -530,8 +534,14 @@ export function createUpdateService(
     }
 
     // A prerelease build always follows its own channel; a stable build only
-    // sees prereleases when the user opted in.
-    const wantsPrerelease = runtime.currentVersion.includes('-') || allowPrerelease
+    // sees prereleases when the user opted in. An explicit channel choice wins
+    // over both, so an alpha user can also reach a newer stable release.
+    let wantsPrerelease = runtime.currentVersion.includes('-') || allowPrerelease
+    if (channel === 'stable') {
+      wantsPrerelease = false
+    } else if (channel === 'alpha') {
+      wantsPrerelease = true
+    }
     updater.allowPrerelease = wantsPrerelease
     const releaseChannels = wantsPrerelease
       ? fetchReleaseChannels().catch(() => null)

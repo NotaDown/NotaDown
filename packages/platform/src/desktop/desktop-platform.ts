@@ -21,6 +21,7 @@ import {
   type SearchOptions,
   type SearchResult,
   type SessionState,
+  type UpdateChannel,
   type UpdateDownloadSource,
   type UpdateSnapshot,
   type WorkspaceEvent,
@@ -372,8 +373,11 @@ export class DesktopPlatform implements Platform {
     await this.bridge.invoke('closeWindow', quit)
   }
 
-  async checkForUpdate(allowPrerelease?: boolean): Promise<UpdateSnapshot> {
-    return this.bridge.invoke('checkForUpdate', allowPrerelease)
+  async checkForUpdate(
+    allowPrerelease?: boolean,
+    channel?: UpdateChannel,
+  ): Promise<UpdateSnapshot> {
+    return this.bridge.invoke('checkForUpdate', allowPrerelease, channel)
   }
 
   async downloadUpdate(source?: UpdateDownloadSource): Promise<void> {

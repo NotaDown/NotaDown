@@ -112,6 +112,8 @@ export const zhTW = {
     upToDate: '目前已是最新版本。',
     available: '有新版本可用。',
     update: '立即更新',
+    updateTo: '更新到 {version}',
+    targetUnavailable: '所選版本目前無法使用，請重新檢查更新。',
     later: '稍後',
     manualDownload: '手動下載',
     downloading: '正在下載更新…',

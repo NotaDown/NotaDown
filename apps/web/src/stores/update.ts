@@ -1,6 +1,10 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import { githubReleaseTagUrl, type UpdateSnapshot } from '@notadown/shared'
+import {
+  githubReleaseTagUrl,
+  type UpdateChannel,
+  type UpdateSnapshot,
+} from '@notadown/shared'
 import { i18n } from '@/i18n'
 import { platform } from '@/platform'
 import { describeError } from '@/errors'
@@ -24,12 +28,17 @@ export const useUpdateStore = defineStore('update', () => {
 
   let unsubscribe: (() => void) | null = null
   let autoInstall = false
+  let preparingChannel = false
 
   function subscribe(): void {
     if (unsubscribe) return
     unsubscribe = platform.onUpdateEvent((next) => {
       snapshot.value = next
-      if (next.status === 'error' || next.status === 'cancelling' || next.status === 'available') {
+      if (
+        next.status === 'error' ||
+        next.status === 'cancelling' ||
+        (next.status === 'available' && !preparingChannel)
+      ) {
         autoInstall = false
       }
       if (next.status === 'downloaded' && autoInstall) void install()
@@ -90,8 +99,32 @@ export const useUpdateStore = defineStore('update', () => {
     await download()
   }
 
-  async function download(): Promise<void> {
+  async function download(channel?: UpdateChannel): Promise<void> {
     if (!snapshot.value) return
+    if (channel) {
+      const target =
+        channel === 'stable'
+          ? snapshot.value.stableVersion
+          : snapshot.value.prereleaseVersion
+      if (!target) return
+      // The updater only knows the channel of its latest check, so switch the
+      // check before downloading when the user picked the other channel.
+      if (snapshot.value.status !== 'available' || snapshot.value.version !== target) {
+        preparingChannel = true
+        try {
+          snapshot.value = await platform.checkForUpdate(channel === 'alpha', channel)
+        } catch (error) {
+          ui.toast('error', t('update.checkFailed'), describeError(error))
+          return
+        } finally {
+          preparingChannel = false
+        }
+      }
+      if (snapshot.value.status !== 'available' || snapshot.value.version !== target) {
+        ui.toast('error', t('update.checkFailed'), t('update.targetUnavailable'))
+        return
+      }
+    }
     autoInstall = true
     installBlocked.value = false
     try {
@@ -134,11 +167,10 @@ export const useUpdateStore = defineStore('update', () => {
     }
   }
 
-  function openReleases(): void {
+  function openReleases(version?: string): void {
     const current = snapshot.value
-    const url = current?.version
-      ? githubReleaseTagUrl(`v${current.version}`)
-      : current?.manualDownloadUrl
+    const target = version ?? current?.version
+    const url = target ? githubReleaseTagUrl(`v${target}`) : current?.manualDownloadUrl
     if (!url) return
     void platform.openExternal(url).catch(() => undefined)
   }

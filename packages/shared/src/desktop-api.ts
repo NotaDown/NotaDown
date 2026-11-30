@@ -17,7 +17,7 @@ import type {
   TitleBarMode,
   WorkspaceEvent,
 } from './types'
-import type { UpdateDownloadSource, UpdateSnapshot } from './update'
+import type { UpdateChannel, UpdateDownloadSource, UpdateSnapshot } from './update'
 
 export interface DesktopInvokeMap {
   getVersion: { args: []; result: string }
@@ -106,7 +106,10 @@ export interface DesktopInvokeMap {
   openDefaultAppSettings: { args: []; result: void }
   takeOpenFiles: { args: []; result: string[] }
   closeWindow: { args: [quit: boolean]; result: void }
-  checkForUpdate: { args: [allowPrerelease?: boolean]; result: UpdateSnapshot }
+  checkForUpdate: {
+    args: [allowPrerelease?: boolean, channel?: UpdateChannel]
+    result: UpdateSnapshot
+  }
   downloadUpdate: { args: [source?: UpdateDownloadSource]; result: void }
   cancelUpdate: { args: []; result: void }
   installUpdate: { args: []; result: void }

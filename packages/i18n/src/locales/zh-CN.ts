@@ -111,6 +111,8 @@ export const zhCN = {
     upToDate: '当前已是最新版本。',
     available: '有新版本可用。',
     update: '立即更新',
+    updateTo: '更新到 {version}',
+    targetUnavailable: '所选版本当前不可用，请重新检查更新。',
     later: '稍后',
     manualDownload: '手动下载',
     downloading: '正在下载更新…',

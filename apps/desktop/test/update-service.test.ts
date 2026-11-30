@@ -238,6 +238,42 @@ describe('createUpdateService', () => {
     expect(updater.allowPrerelease).toBe(true)
   })
 
+  it('lets an explicit channel override the channel of the current build', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })))
+
+    const stable = setup({ currentVersion: '1.0.0-alpha.1' })
+    await stable.service.check(false, 'stable')
+    expect(stable.updater.allowPrerelease).toBe(false)
+
+    const alpha = setup()
+    await alpha.service.check(false, 'alpha')
+    expect(alpha.updater.allowPrerelease).toBe(true)
+  })
+
+  it('checks the stable channel on demand for a prerelease build', async () => {
+    const { updater, service } = setup(
+      { currentVersion: '1.0.0-alpha.1' },
+      { metadataBaseUrl: METADATA_BASE },
+    )
+    stubGithubReachable(false)
+    updater.checkForUpdates.mockImplementation(async () => {
+      updater.emit('update-available', { version: '1.3.0' })
+      return null
+    })
+
+    const state = await service.check(false, 'stable')
+
+    expect(updater.allowPrerelease).toBe(false)
+    expect(updater.setFeedURL).toHaveBeenCalledWith(selfHostedFeed('latest'))
+    expect(state).toMatchObject({
+      status: 'available',
+      version: '1.3.0',
+      metadataUrl: `${METADATA_BASE}/latest.yml`,
+      stableVersion: null,
+      prereleaseVersion: null,
+    })
+  })
+
   it('reports both channels when a prerelease check runs', async () => {
     const { updater, service } = setup()
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
