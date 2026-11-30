@@ -2,6 +2,30 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.4
+
+### 🚀 Features
+
+- **update:** Let users choose between stable and alpha versions (b9a7287)
+- **update:** Copy download URL to clipboard on click (3e2baba)
+- **update:** Probe mirrors in ordered groups with a shorter timeout (fd8f0b5)
+- **update:** Mock update checks in dev and rebuild the channel cards (58c5c7b)
+
+### 🩹 Bug Fixes
+
+- **release:** Switch GitHub mirror to v4 proxy endpoint (5fa90ce)
+- **i18n:** Add missing Traditional Chinese update cancel strings (ffa3f22)
+
+### 🏡 Chores
+
+- **i18n:** Drop unused translation keys (97d4c03)
+- **dev:** Add cross-platform mock-update scripts (1599807)
+
+### 🎨 Styles
+
+- **i18n:** Collapse wrapped string literals in zh-TW locale (2890c7c)
+
+
 ## v0.4.0-alpha.3
 
 ### 🚀 Features
