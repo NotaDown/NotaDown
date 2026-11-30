@@ -1,6 +1,6 @@
 # Release Process
 
-English | [简体中文](./release-process.zh-CN.md)
+English | [简体中文](./release-process.zh-CN.md) | [繁體中文](./release-process.zh-TW.md)
 
 1. Update `version` in the repo root [package.json](../package.json). It is the only tracked version: the web build injects it into `__APP_VERSION__`, and [apps/desktop/scripts/builder.mjs](../apps/desktop/scripts/builder.mjs) writes it into the desktop manifest at packaging time, which is what the installer metadata, `app.getVersion()` and the artifact names use. Workspace packages carry no version of their own.
 2. Run `pnpm changelog` to append the `## v1.2.3` section to [CHANGELOG.md](../CHANGELOG.md), generated from the conventional commits since the last release

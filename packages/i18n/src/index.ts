@@ -1,29 +1,33 @@
 import { createI18n } from 'vue-i18n'
+import { localeFromLanguage } from '@notadown/shared'
 import type { LocalePreference } from '@notadown/shared'
 import { enUS } from './locales/en-US'
 import { zhCN } from './locales/zh-CN'
+import { zhTW } from './locales/zh-TW'
 
-export const SUPPORTED_LOCALES = ['en-US', 'zh-CN'] as const
+export const SUPPORTED_LOCALES = ['en-US', 'zh-CN', 'zh-TW'] as const
 export type AppLocale = (typeof SUPPORTED_LOCALES)[number]
 
 export const LOCALE_NAMES: Record<AppLocale, string> = {
   'en-US': 'English',
   'zh-CN': '简体中文',
+  'zh-TW': '繁體中文',
 }
 
 const MESSAGES = {
   'en-US': enUS,
   'zh-CN': zhCN,
+  'zh-TW': zhTW,
 }
 
 export function isAppLocale(value: unknown): value is AppLocale {
-  return value === 'en-US' || value === 'zh-CN'
+  return SUPPORTED_LOCALES.includes(value as AppLocale)
 }
 
 export function getSystemLocale(): AppLocale {
   const language =
     typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US'
-  return language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  return localeFromLanguage(language)
 }
 
 export function detectLocale(preference: LocalePreference): AppLocale {
@@ -78,4 +82,4 @@ export function formatNumber(value: number, locale: AppLocale): string {
   return new Intl.NumberFormat(locale).format(value)
 }
 
-export { enUS, zhCN }
+export { enUS, zhCN, zhTW }

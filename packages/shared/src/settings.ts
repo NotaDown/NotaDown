@@ -83,6 +83,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorFontMonospace: false,
 }
 
+export type ConcreteLocale = Exclude<LocalePreference, 'system'>
+
+export function localeFromLanguage(language: string): ConcreteLocale {
+  const normalized = language.toLowerCase()
+  if (!normalized.startsWith('zh')) return 'en-US'
+  const traditional =
+    normalized.includes('hant') ||
+    normalized.includes('-tw') ||
+    normalized.includes('-hk') ||
+    normalized.includes('-mo')
+  return traditional ? 'zh-TW' : 'zh-CN'
+}
+
 type NumberRule = { min: number; max: number }
 
 const NUMBER_RULES: Partial<Record<keyof AppSettings, NumberRule>> = {
@@ -99,7 +112,7 @@ const COLOR_MODES = new Set(['system', 'light', 'dark'])
 const PAGE_WIDTHS = new Set(['very-narrow', 'narrow', 'default', 'wide', 'full'])
 const DENSITY_LEVELS = new Set(['compact', 'default', 'comfortable'])
 const THEMES = new Set(['default', 'paper', 'nordic', 'contrast'])
-const LOCALES = new Set(['system', 'en-US', 'zh-CN'])
+const LOCALES = new Set(['system', 'en-US', 'zh-CN', 'zh-TW'])
 const IMAGE_MODES = new Set([
   'document-assets',
   'document-named',

@@ -1,5 +1,5 @@
 <p align="right">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="./README.zh-TW.md">繁體中文</a>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@ NotaDown is a Markdown editor where writing and rendering share one surface. For
 - Images stored next to the document, in a global attachments folder or embedded as data URLs.
 - Four preset themes, light and dark color modes, custom CSS, exact numeric type settings, five text-width modes (very narrow, narrow, default, wide, full), three interface densities and three body-spacing modes (compact, default, comfortable), focus mode and typewriter mode.
 - Export to standalone HTML or PDF.
-- English and Simplified Chinese UI.
+- English, Simplified Chinese and Traditional Chinese UI.
 - Web and desktop editions from the same codebase.
 - A native system title bar or an integrated desktop header, configurable in settings.
 - Open Markdown files from the shell, or drop them onto the window, in the desktop edition. The Windows installer lets you choose which of `.md`, `.markdown`, `.mdown` and `.mkd` to associate; the Linux `.deb` package registers all four, and macOS declares the same types in the app bundle. If another editor already handles them, choose NotaDown as the default in system settings.

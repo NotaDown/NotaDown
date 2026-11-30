@@ -8,7 +8,7 @@ export type PageWidthMode = 'very-narrow' | 'narrow' | 'default' | 'wide' | 'ful
 
 export type DensityLevel = 'compact' | 'default' | 'comfortable'
 
-export type LocalePreference = 'system' | 'en-US' | 'zh-CN'
+export type LocalePreference = 'system' | 'en-US' | 'zh-CN' | 'zh-TW'
 
 export type ThemeId = 'default' | 'paper' | 'nordic' | 'contrast'
 

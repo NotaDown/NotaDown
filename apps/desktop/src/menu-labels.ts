@@ -1,6 +1,7 @@
 import type { LocalePreference } from '@notadown/shared'
+import { localeFromLanguage } from '@notadown/shared'
 
-export type MenuLocale = 'en-US' | 'zh-CN'
+export type MenuLocale = 'en-US' | 'zh-CN' | 'zh-TW'
 
 export interface MenuLabels {
   file: string
@@ -122,14 +123,61 @@ const ZH: MenuLabels = {
   about: '关于 NotaDown',
 }
 
+const TW: MenuLabels = {
+  file: '檔案',
+  newFile: '新增',
+  openFile: '開啟檔案…',
+  openFolder: '開啟資料夾…',
+  closeFolder: '關閉資料夾',
+  save: '儲存',
+  saveAs: '另存新檔…',
+  exportHtml: '匯出為 HTML…',
+  exportPdf: '匯出為 PDF…',
+  closeTab: '關閉分頁',
+  quit: '結束',
+  edit: '編輯',
+  undo: '復原',
+  redo: '重做',
+  cut: '剪下',
+  copy: '複製',
+  paste: '貼上',
+  selectAll: '全選',
+  find: '尋找',
+  view: '檢視',
+  commandPalette: '命令面板…',
+  quickOpen: '快速開啟…',
+  toggleSidebar: '切換側邊欄',
+  files: '檔案',
+  search: '搜尋',
+  outline: '大綱',
+  history: '歷史',
+  sourceMode: '原始碼模式',
+  focusMode: '專注模式',
+  typewriterMode: '打字機模式',
+  toggleColorMode: '切換淺色 / 深色',
+  settings: '設定…',
+  window: '視窗',
+  help: '說明',
+  keyboardShortcuts: '鍵盤快速鍵',
+  checkForUpdates: '檢查更新…',
+  about: '關於 NotaDown',
+}
+
 export function menuLabels(locale: MenuLocale): MenuLabels {
-  return locale === 'zh-CN' ? ZH : EN
+  switch (locale) {
+    case 'zh-CN':
+      return ZH
+    case 'zh-TW':
+      return TW
+    default:
+      return EN
+  }
 }
 
 export function resolveMenuLocale(
   preference: LocalePreference | undefined,
   systemLocale: string,
 ): MenuLocale {
-  if (preference === 'en-US' || preference === 'zh-CN') return preference
-  return systemLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+  if (preference === 'en-US' || preference === 'zh-CN' || preference === 'zh-TW') return preference
+  return localeFromLanguage(systemLocale)
 }
