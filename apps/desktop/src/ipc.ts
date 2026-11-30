@@ -257,7 +257,7 @@ async function dispatch(
       if (!updateService) throw new Error('UNSUPPORTED')
       const channel: UpdateChannel | undefined =
         args[1] === 'stable' || args[1] === 'alpha' ? args[1] : undefined
-      return updateService.check(args[0] === true, channel)
+      return updateService.check(args[0] === true, channel, args[2] === true)
     }
     case 'downloadUpdate': {
       if (!updateService) throw new Error('UNSUPPORTED')

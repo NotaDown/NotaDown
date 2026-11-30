@@ -2,7 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { X } from '@lucide/vue'
-import { isVersionNewer, type UpdateChannel } from '@notadown/shared'
+import {
+  isVersionNewer,
+  type UpdateChannel,
+  type UpdateStatus,
+} from '@notadown/shared'
 import { platform } from '@/platform'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
@@ -27,7 +31,32 @@ watch(
   { immediate: true },
 )
 
-const status = computed(() => update.snapshot?.status ?? 'idle')
+const switchingChannel = ref(false)
+const settledStatus = ref<UpdateStatus>('idle')
+
+watch(
+  () => update.snapshot?.status,
+  (next) => {
+    if (!next || next === 'checking' || switchingChannel.value) return
+    settledStatus.value = next
+  },
+  { immediate: true },
+)
+
+// While a channel switch is in flight the previous result stays on screen;
+// only the small footer spinner signals the request.
+const status = computed<UpdateStatus>(() =>
+  switchingChannel.value
+    ? settledStatus.value
+    : (update.snapshot?.status ?? 'idle'),
+)
+const channelBusy = computed(
+  () =>
+    switchingChannel.value ||
+    status.value === 'checking' ||
+    status.value === 'downloading' ||
+    status.value === 'cancelling',
+)
 const canChoosePrerelease = computed(() =>
   ['idle', 'checking', 'not-available', 'error'].includes(status.value),
 )
@@ -42,64 +71,60 @@ const latestStableVersion = computed(() => update.snapshot?.stableVersion ?? nul
 const latestPrereleaseVersion = computed(
   () => update.snapshot?.prereleaseVersion ?? null,
 )
-// Only a prerelease-channel check populates these, so the single "latest
-// version" card can never fall back to a prerelease from an earlier check.
-const showChannelVersions = computed(
-  () => latestStableVersion.value !== null || latestPrereleaseVersion.value !== null,
+
+// The alpha card is part of the dialog unless the user turned alpha checks off.
+const alphaEnabled = computed(
+  () => isPrereleaseBuild || settings.settings.checkPrereleaseUpdates,
 )
-const showVersions = computed(
-  () => Boolean(latestVersion.value) || status.value === 'not-available',
+const stableLoading = computed(
+  () => status.value === 'checking' && latestStableVersion.value === null,
+)
+const alphaLoading = computed(
+  () => status.value === 'checking' && latestPrereleaseVersion.value === null,
 )
 
-interface ChannelChoice {
-  channel: UpdateChannel
-  version: string
+type ChannelState = 'update' | 'current' | 'newer' | null
+
+function channelState(version: string | null): ChannelState {
+  if (!version) return null
+  if (isVersionNewer(version, currentVersion.value)) return 'update'
+  if (isVersionNewer(currentVersion.value, version)) return 'newer'
+  return 'current'
 }
 
-// Both channels can carry a newer build at the same time (typically an alpha
-// user who missed the stable release), so let the user pick the target.
-const channelChoices = computed<ChannelChoice[]>(() => {
-  const choices: ChannelChoice[] = []
-  if (
-    latestStableVersion.value &&
-    isVersionNewer(latestStableVersion.value, currentVersion.value)
-  ) {
-    choices.push({ channel: 'stable', version: latestStableVersion.value })
+const stableState = computed(() => channelState(latestStableVersion.value))
+const alphaState = computed(() => channelState(latestPrereleaseVersion.value))
+
+const selectedChannel = ref<UpdateChannel>(isPrereleaseBuild ? 'alpha' : 'stable')
+const selectedVersion = computed(() =>
+  selectedChannel.value === 'stable'
+    ? latestStableVersion.value
+    : latestPrereleaseVersion.value,
+)
+const selectedState = computed(() =>
+  selectedChannel.value === 'stable' ? stableState.value : alphaState.value,
+)
+const canStartSelected = computed(
+  () => selectedState.value === 'update' && !channelBusy.value,
+)
+const primaryLabel = computed(() => {
+  if (switchingChannel.value || status.value === 'checking') {
+    return t('update.checking')
   }
-  if (
-    latestPrereleaseVersion.value &&
-    isVersionNewer(latestPrereleaseVersion.value, currentVersion.value)
-  ) {
-    choices.push({ channel: 'alpha', version: latestPrereleaseVersion.value })
+  if (selectedState.value === 'update' && selectedVersion.value) {
+    return t('update.updateTo', { version: selectedVersion.value })
   }
-  return choices
+  if (selectedState.value === 'newer') return t('update.channelInstalledNewer')
+  if (selectedState.value === 'current') return t('update.channelUpToDate')
+  return t('update.update')
 })
-const selectedChannel = ref<UpdateChannel>('alpha')
-const selectedChoice = computed(
-  () => channelChoices.value.find((choice) => choice.channel === selectedChannel.value) ?? null,
-)
 
-watch(
-  [channelChoices, latestVersion],
-  () => {
-    const choices = channelChoices.value
-    if (choices.length === 0) return
-    if (choices.some((choice) => choice.channel === selectedChannel.value)) return
-    const resolved = choices.find((choice) => choice.version === latestVersion.value)
-    selectedChannel.value = resolved?.channel ?? choices[0]?.channel ?? 'alpha'
-  },
-  { immediate: true },
-)
-
-function hasChoice(channel: UpdateChannel): boolean {
-  return channelChoices.value.some((choice) => choice.channel === channel)
+function stateLabel(state: ChannelState): string {
+  if (state === 'update') return t('update.channelUpdateAvailable')
+  if (state === 'current') return t('update.channelUpToDate')
+  if (state === 'newer') return t('update.channelInstalledNewer')
+  return ''
 }
-
-const canUpdate = computed(
-  () =>
-    status.value === 'available' ||
-    (channelChoices.value.length > 0 && status.value === 'not-available'),
-)
 const percent = computed(() => Math.round((update.snapshot?.progress ?? 0) * 100))
 const transfer = computed(() => {
   const snapshot = update.snapshot
@@ -156,9 +181,10 @@ const message = computed(() => {
     case 'checking':
       return t('update.checking')
     case 'not-available':
-      return channelChoices.value.length > 0 ? t('update.available') : t('update.upToDate')
     case 'available':
-      return t('update.available')
+      if (selectedState.value === 'update') return t('update.available')
+      if (selectedState.value === 'newer') return t('update.channelInstalledNewer')
+      return t('update.upToDate')
     case 'downloading':
       return t('update.downloading')
     case 'cancelling':
@@ -181,11 +207,26 @@ function close(): void {
 }
 
 function recheck(): void {
-  void update.check(checkPrerelease.value)
+  void update.check(checkPrerelease.value, selectedChannel.value)
+}
+
+async function selectChannel(channel: UpdateChannel): Promise<void> {
+  if (selectedChannel.value === channel || channelBusy.value) return
+  selectedChannel.value = channel
+  switchingChannel.value = true
+  try {
+    await update.checkForChannel(channel)
+  } finally {
+    if (update.snapshot && update.snapshot.status !== 'checking') {
+      settledStatus.value = update.snapshot.status
+    }
+    switchingChannel.value = false
+  }
 }
 
 function startSelectedUpdate(): void {
-  void update.download(selectedChoice.value?.channel)
+  if (!canStartSelected.value) return
+  void update.download(selectedChannel.value)
 }
 
 async function copyDownloadUrl(): Promise<void> {
@@ -234,63 +275,72 @@ function formatBytes(value: number): string {
           </header>
 
           <div class="nd-dialog-body update-dialog__body">
-            <div v-if="showVersions" class="update-versions">
+            <div class="update-versions">
               <div class="update-versions__card">
                 <span class="update-versions__label">{{ t('update.currentVersion') }}</span>
                 <strong class="update-versions__value">{{ currentVersion }}</strong>
               </div>
-              <template v-if="showChannelVersions">
+              <template v-if="status !== 'unsupported'">
                 <label
-                  class="update-versions__card"
-                  :class="{
-                    'update-versions__card--selectable':
-                      channelChoices.length > 1 && hasChoice('stable'),
-                    'update-versions__card--selected': selectedChannel === 'stable',
-                  }"
+                  class="update-versions__card update-versions__card--selectable"
+                  :class="{ 'update-versions__card--selected': selectedChannel === 'stable' }"
                 >
                   <span class="update-versions__label">
                     {{ t('update.latestStableVersion') }}
                   </span>
-                  <strong class="update-versions__value">
-                    {{ latestStableVersion ?? '—' }}
-                  </strong>
+                  <span class="update-versions__value-row">
+                    <span
+                      v-if="stableLoading"
+                      class="nd-spinner update-versions__spinner"
+                    />
+                    <strong v-else class="update-versions__value">
+                      {{ latestStableVersion ?? '—' }}
+                    </strong>
+                    <span v-if="!stableLoading && stateLabel(stableState)" class="update-versions__state">
+                      ({{ stateLabel(stableState) }})
+                    </span>
+                  </span>
                   <input
-                    v-if="channelChoices.length > 1 && hasChoice('stable')"
-                    v-model="selectedChannel"
+                    :checked="selectedChannel === 'stable'"
+                    :disabled="channelBusy"
                     class="update-versions__radio"
                     type="radio"
                     name="update-channel"
                     value="stable"
+                    @change="void selectChannel('stable')"
                   />
                 </label>
                 <label
-                  class="update-versions__card"
-                  :class="{
-                    'update-versions__card--selectable':
-                      channelChoices.length > 1 && hasChoice('alpha'),
-                    'update-versions__card--selected': selectedChannel === 'alpha',
-                  }"
+                  v-if="alphaEnabled"
+                  class="update-versions__card update-versions__card--selectable"
+                  :class="{ 'update-versions__card--selected': selectedChannel === 'alpha' }"
                 >
                   <span class="update-versions__label">
                     {{ t('update.latestAlphaVersion') }}
                   </span>
-                  <strong class="update-versions__value">
-                    {{ latestPrereleaseVersion ?? '—' }}
-                  </strong>
+                  <span class="update-versions__value-row">
+                    <span
+                      v-if="alphaLoading"
+                      class="nd-spinner update-versions__spinner"
+                    />
+                    <strong v-else class="update-versions__value">
+                      {{ latestPrereleaseVersion ?? '—' }}
+                    </strong>
+                    <span v-if="!alphaLoading && stateLabel(alphaState)" class="update-versions__state">
+                      ({{ stateLabel(alphaState) }})
+                    </span>
+                  </span>
                   <input
-                    v-if="channelChoices.length > 1 && hasChoice('alpha')"
-                    v-model="selectedChannel"
+                    :checked="selectedChannel === 'alpha'"
+                    :disabled="channelBusy"
                     class="update-versions__radio"
                     type="radio"
                     name="update-channel"
                     value="alpha"
+                    @change="void selectChannel('alpha')"
                   />
                 </label>
               </template>
-              <div v-else-if="latestVersion" class="update-versions__card">
-                <span class="update-versions__label">{{ t('update.latestVersion') }}</span>
-                <strong class="update-versions__value">{{ latestVersion }}</strong>
-              </div>
             </div>
 
             <div
@@ -370,41 +420,23 @@ function formatBytes(value: number): string {
           </div>
 
           <footer class="nd-dialog-footer">
-            <label v-if="canChoosePrerelease" class="update-prerelease">
-              <input
-                v-model="checkPrerelease"
-                type="checkbox"
-                :disabled="isPrereleaseBuild || status === 'checking'"
-              />
-              <span>{{ t('update.checkPrerelease') }}</span>
-              <span class="update-prerelease__once">
-                {{ t('update.checkPrereleaseOnce') }}
+            <div class="update-footer-status">
+              <span v-if="switchingChannel" class="update-switching" aria-live="polite">
+                <span class="nd-spinner update-switching__spinner" />
               </span>
-            </label>
-            <template v-if="canUpdate">
-              <button type="button" class="nd-btn" @click="close">
-                {{ t('update.later') }}
-              </button>
-              <button
-                type="button"
-                class="nd-btn"
-                @click="update.openReleases(selectedChoice?.version)"
-              >
-                {{ t('update.manualDownload') }}
-              </button>
-              <button
-                type="button"
-                class="nd-btn nd-btn--primary"
-                @click="startSelectedUpdate"
-              >
-                {{
-                  selectedChoice
-                    ? t('update.updateTo', { version: selectedChoice.version })
-                    : t('update.update')
-                }}
-              </button>
-            </template>
-            <template v-else-if="status === 'downloading' || status === 'cancelling'">
+              <label v-if="canChoosePrerelease" class="update-prerelease">
+                <input
+                  v-model="checkPrerelease"
+                  type="checkbox"
+                  :disabled="isPrereleaseBuild || status === 'checking'"
+                />
+                <span>{{ t('update.checkPrerelease') }}</span>
+                <span class="update-prerelease__once">
+                  {{ t('update.checkPrereleaseOnce') }}
+                </span>
+              </label>
+            </div>
+            <template v-if="status === 'downloading' || status === 'cancelling'">
               <button type="button" class="nd-btn" @click="close">
                 {{ t('update.close') }}
               </button>
@@ -422,6 +454,7 @@ function formatBytes(value: number): string {
                 v-if="!update.installing"
                 type="button"
                 class="nd-btn nd-btn--primary"
+                :disabled="switchingChannel"
                 @click="update.install()"
               >
                 {{ t('update.restartInstall') }}
@@ -431,7 +464,12 @@ function formatBytes(value: number): string {
               <button type="button" class="nd-btn" @click="close">
                 {{ t('update.close') }}
               </button>
-              <button type="button" class="nd-btn nd-btn--primary" @click="recheck">
+              <button
+                type="button"
+                class="nd-btn nd-btn--primary"
+                :disabled="switchingChannel"
+                @click="recheck"
+              >
                 {{ t('update.retry') }}
               </button>
             </template>
@@ -449,9 +487,31 @@ function formatBytes(value: number): string {
             </template>
             <template v-else>
               <button type="button" class="nd-btn" @click="close">
-                {{ t('update.close') }}
+                {{ selectedState === null ? t('update.close') : t('update.later') }}
               </button>
-              <button v-if="canRecheck" type="button" class="nd-btn" @click="recheck">
+              <button
+                v-if="selectedState === 'update'"
+                type="button"
+                class="nd-btn"
+                @click="update.openReleases(selectedVersion ?? undefined)"
+              >
+                {{ t('update.manualDownload') }}
+              </button>
+              <button
+                v-if="selectedState !== null"
+                type="button"
+                class="nd-btn nd-btn--primary"
+                :disabled="!canStartSelected"
+                @click="startSelectedUpdate"
+              >
+                {{ primaryLabel }}
+              </button>
+              <button
+                v-else-if="canRecheck"
+                type="button"
+                class="nd-btn nd-btn--primary"
+                @click="recheck"
+              >
                 {{ t('update.checkAgain') }}
               </button>
             </template>
@@ -478,11 +538,29 @@ function formatBytes(value: number): string {
   gap: 14px;
 }
 
+.update-footer-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+}
+
+.update-switching {
+  display: inline-flex;
+  align-items: center;
+  color: var(--nd-text-muted);
+}
+
+.update-switching__spinner {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+}
+
 .update-prerelease {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-right: auto;
   color: var(--nd-text-secondary);
   font-size: 12px;
   cursor: pointer;
@@ -550,6 +628,26 @@ function formatBytes(value: number): string {
   font-family: var(--nd-font-mono);
   font-size: 13px;
   font-weight: 600;
+}
+
+.update-versions__value-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 18px;
+}
+
+.update-versions__state {
+  color: var(--nd-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.update-versions__spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
 }
 
 .update-status {

@@ -55,16 +55,24 @@ export const useUpdateStore = defineStore('update', () => {
 
   async function check(
     allowPrerelease = settings.settings.checkPrereleaseUpdates,
+    channel?: UpdateChannel,
+    force = false,
   ): Promise<void> {
     subscribe()
     noticeVisible.value = false
     ui.updateOpen = true
     installBlocked.value = false
     try {
-      snapshot.value = await platform.checkForUpdate(allowPrerelease)
+      snapshot.value = await platform.checkForUpdate(allowPrerelease, channel, force)
     } catch (error) {
       ui.toast('error', t('update.checkFailed'), describeError(error))
     }
+  }
+
+  async function checkForChannel(channel: UpdateChannel): Promise<void> {
+    // Keep the alpha opt-in as-is: the channel only decides which build is
+    // selected, not whether the dialog can show both channels.
+    await check(settings.settings.checkPrereleaseUpdates, channel, true)
   }
 
   async function checkSilently(): Promise<void> {
@@ -112,7 +120,11 @@ export const useUpdateStore = defineStore('update', () => {
       if (snapshot.value.status !== 'available' || snapshot.value.version !== target) {
         preparingChannel = true
         try {
-          snapshot.value = await platform.checkForUpdate(channel === 'alpha', channel)
+          snapshot.value = await platform.checkForUpdate(
+            settings.settings.checkPrereleaseUpdates,
+            channel,
+            snapshot.value.status === 'downloaded',
+          )
         } catch (error) {
           ui.toast('error', t('update.checkFailed'), describeError(error))
           return
@@ -186,6 +198,7 @@ export const useUpdateStore = defineStore('update', () => {
     installBlocked,
     noticeVisible,
     check,
+    checkForChannel,
     checkSilently,
     download,
     cancel,

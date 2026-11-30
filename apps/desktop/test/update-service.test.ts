@@ -231,6 +231,21 @@ describe('createUpdateService', () => {
     expect(updater.checkForUpdates).not.toHaveBeenCalled()
   })
 
+  it('rechecks a downloaded update only when forced by a channel switch', async () => {
+    const { updater, service } = setup()
+    updater.checkForUpdates.mockImplementation(async () => {
+      updater.emit('update-available', { version: '1.3.0' })
+      return null
+    })
+    updater.emit('update-downloaded', { version: '1.3.0' })
+
+    expect((await service.check()).status).toBe('downloaded')
+    expect(updater.checkForUpdates).not.toHaveBeenCalled()
+
+    expect((await service.check(false, undefined, true)).status).toBe('available')
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1)
+  })
+
   it('follows the prerelease channel of the current version', () => {
     expect(setup({ currentVersion: '1.0.0-alpha.1' }).updater.allowPrerelease).toBe(true)
     expect(setup().updater.allowPrerelease).toBe(false)
@@ -290,7 +305,7 @@ describe('createUpdateService', () => {
       status: 'available',
       version: '1.3.0',
       metadataUrl: `${METADATA_BASE}/latest.yml`,
-      stableVersion: null,
+      stableVersion: '1.3.0',
       prereleaseVersion: null,
     })
   })
@@ -321,7 +336,92 @@ describe('createUpdateService', () => {
     })
   })
 
-  it('leaves the channel split empty for a stable check', async () => {
+  it('keeps both channel versions on a stable check when alpha is enabled', async () => {
+    const { updater, service } = setup()
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).endsWith('/releases.atom')) {
+        return new Response(
+          releaseFeed(['v1.3.1-alpha.1', 'v1.3.0', 'v1.2.3']),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    updater.checkForUpdates.mockResolvedValue({ updateInfo: { version: '1.3.0' } })
+
+    const state = await service.check(true, 'stable')
+
+    expect(state).toMatchObject({
+      version: '1.3.0',
+      stableVersion: '1.3.0',
+      prereleaseVersion: '1.3.1-alpha.1',
+    })
+  })
+
+  it('keeps the channel versions when a later check cannot resolve them', async () => {
+    const { updater, service } = setup()
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).endsWith('/releases.atom')) {
+        return new Response(releaseFeed(['v1.3.1-alpha.1', 'v1.3.0', 'v1.2.3']), {
+          status: 200,
+        })
+      }
+      return new Response('{}', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    updater.checkForUpdates.mockImplementation(async () => {
+      updater.emit('update-available', { version: '1.3.0' })
+      return null
+    })
+    await service.check(true, 'stable')
+
+    // The feed is unreachable now: the versions already on screen stay there
+    // instead of collapsing to an unknown channel.
+    fetchMock.mockImplementation(async () => {
+      throw new Error('offline')
+    })
+    updater.checkForUpdates.mockImplementation(async () => {
+      updater.emit('update-available', { version: '1.3.1-alpha.1' })
+      return null
+    })
+    const state = await service.check(true, 'alpha', true)
+
+    expect(state).toMatchObject({
+      version: '1.3.1-alpha.1',
+      stableVersion: '1.3.0',
+      prereleaseVersion: '1.3.1-alpha.1',
+    })
+  })
+
+  it('keeps the channel versions while a plain check runs', async () => {
+    const { updater, service } = setup()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) =>
+        String(input).endsWith('/releases.atom')
+          ? new Response(releaseFeed(['v1.3.1-alpha.1', 'v1.3.0']), { status: 200 })
+          : new Response('{}', { status: 200 }),
+      ),
+    )
+    updater.checkForUpdates.mockResolvedValue({ updateInfo: { version: '1.3.0' } })
+    await service.check(true, 'stable')
+
+    let finish: (() => void) | null = null
+    updater.checkForUpdates.mockImplementation(
+      () => new Promise((resolve) => (finish = () => resolve(null))),
+    )
+    const pending = service.check()
+    expect(service.getState()).toMatchObject({
+      status: 'checking',
+      stableVersion: '1.3.0',
+      prereleaseVersion: '1.3.1-alpha.1',
+    })
+    finish!()
+    await pending
+  })
+
+  it('reports the checked channel without fetching the other one', async () => {
     const { updater, service } = setup()
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -331,7 +431,7 @@ describe('createUpdateService', () => {
 
     expect(state).toMatchObject({
       version: '1.3.0',
-      stableVersion: null,
+      stableVersion: '1.3.0',
       prereleaseVersion: null,
     })
     expect(fetchMock).not.toHaveBeenCalled()
@@ -361,6 +461,7 @@ describe('createUpdateService', () => {
     })
     expect(events.map((event) => event.status)).toEqual([
       'checking',
+      'available',
       'available',
       'available',
     ])

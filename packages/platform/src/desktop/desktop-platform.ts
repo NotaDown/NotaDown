@@ -376,8 +376,9 @@ export class DesktopPlatform implements Platform {
   async checkForUpdate(
     allowPrerelease?: boolean,
     channel?: UpdateChannel,
+    force?: boolean,
   ): Promise<UpdateSnapshot> {
-    return this.bridge.invoke('checkForUpdate', allowPrerelease, channel)
+    return this.bridge.invoke('checkForUpdate', allowPrerelease, channel, force)
   }
 
   async downloadUpdate(source?: UpdateDownloadSource): Promise<void> {

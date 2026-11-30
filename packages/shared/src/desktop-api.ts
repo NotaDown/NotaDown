@@ -107,7 +107,7 @@ export interface DesktopInvokeMap {
   takeOpenFiles: { args: []; result: string[] }
   closeWindow: { args: [quit: boolean]; result: void }
   checkForUpdate: {
-    args: [allowPrerelease?: boolean, channel?: UpdateChannel]
+    args: [allowPrerelease?: boolean, channel?: UpdateChannel, force?: boolean]
     result: UpdateSnapshot
   }
   downloadUpdate: { args: [source?: UpdateDownloadSource]; result: void }

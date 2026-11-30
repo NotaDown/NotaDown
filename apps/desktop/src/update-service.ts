@@ -68,6 +68,7 @@ export interface UpdateCheckResultLike {
 export interface UpdateCancellationToken {
   cancel(): void
   dispose(): void
+  readonly isCancelled?: boolean
 }
 
 export interface UpdaterAdapter {
@@ -100,7 +101,11 @@ export interface UpdateRuntime {
 
 export interface UpdateService {
   getState(): UpdateSnapshot
-  check(allowPrerelease?: boolean, channel?: UpdateChannel): Promise<UpdateSnapshot>
+  check(
+    allowPrerelease?: boolean,
+    channel?: UpdateChannel,
+    force?: boolean,
+  ): Promise<UpdateSnapshot>
   download(source?: UpdateDownloadSource): Promise<void>
   cancel(): void
   install(): void
@@ -110,6 +115,9 @@ export interface UpdateServiceOptions {
   metadataBaseUrl?: string | null
   createCancellationToken: () => UpdateCancellationToken
   mirrorGroups?: readonly (readonly string[])[]
+  // Dev-only seams used by the mock updater; packaged builds leave them unset.
+  forceSupported?: boolean
+  fetchChannels?: () => Promise<ReleaseChannels>
 }
 
 export function getUnsupportedReason(
@@ -289,7 +297,7 @@ export function createUpdateService(
   onChange: (snapshot: UpdateSnapshot) => void,
   options: UpdateServiceOptions,
 ): UpdateService {
-  const unsupportedReason = getUnsupportedReason(runtime)
+  const unsupportedReason = options.forceSupported ? null : getUnsupportedReason(runtime)
   const mirrorGroups = options.mirrorGroups ?? UPDATE_MIRROR_GROUPS
   const metadataBaseUrl =
     options.metadataBaseUrl?.trim().replace(/\/+$/, '') || null
@@ -525,16 +533,19 @@ export function createUpdateService(
   async function check(
     allowPrerelease = false,
     channel?: UpdateChannel,
+    force = false,
   ): Promise<UpdateSnapshot> {
     if (unsupportedReason) {
       patch({ status: 'unsupported', reason: unsupportedReason })
       return snapshot()
     }
+    // Switching channels after a download must re-check; silent checks must
+    // not discard an installer that is already on disk.
     if (
       state.status === 'checking' ||
       state.status === 'downloading' ||
       state.status === 'cancelling' ||
-      state.status === 'downloaded'
+      (state.status === 'downloaded' && !force)
     ) {
       return snapshot()
     }
@@ -542,32 +553,42 @@ export function createUpdateService(
     // A prerelease build always follows its own channel; a stable build only
     // sees prereleases when the user opted in. An explicit channel choice wins
     // over both, so an alpha user can also reach a newer stable release.
-    let wantsPrerelease = runtime.currentVersion.includes('-') || allowPrerelease
+    // `includePrerelease` stays independent of the chosen channel so the UI can
+    // keep showing both channel versions even while checking the stable one.
+    const includePrerelease =
+      runtime.currentVersion.includes('-') || allowPrerelease
+    let wantsPrerelease = includePrerelease
     if (channel === 'stable') {
       wantsPrerelease = false
     } else if (channel === 'alpha') {
       wantsPrerelease = true
     }
     updater.allowPrerelease = wantsPrerelease
-    const releaseChannels = wantsPrerelease
-      ? fetchReleaseChannels().catch(() => null)
+    const releaseChannels = includePrerelease
+      ? (options.fetchChannels ?? fetchReleaseChannels)().catch(() => null)
       : Promise.resolve(null)
 
     patch({
       status: 'checking',
-      version: null,
-      stableVersion: null,
-      prereleaseVersion: null,
-      releaseNotes: null,
-      releaseDate: null,
+      // A forced check is a channel switch: keep the previous result on screen
+      // until the new one arrives. A regular check clears it instead.
+      // The per-channel versions are never cleared: they belong to the release
+      // feed, not to the channel being checked, so a check can only add to them.
+      ...(force
+        ? {}
+        : {
+            version: null,
+            releaseNotes: null,
+            releaseDate: null,
+            metadataSource: null,
+            metadataUrl: null,
+            downloadUrl: null,
+          }),
       progress: null,
       transferred: null,
       total: null,
       bytesPerSecond: null,
       error: null,
-      metadataSource: null,
-      metadataUrl: null,
-      downloadUrl: null,
     })
 
     fallbackActive = canCheckMetadata
@@ -621,31 +642,40 @@ export function createUpdateService(
       deferredError = null
     }
 
-    if (wantsPrerelease) {
+    // Each channel version is filled in by whatever source can resolve it and
+    // otherwise keeps its last known value: a single-channel check or an
+    // unreachable feed must never blank a version the dialog already shows.
+    let stableVersion = state.stableVersion
+    let prereleaseVersion = state.prereleaseVersion
+    if (includePrerelease) {
       const channels = await releaseChannels
-      let stableVersion = channels?.stableVersion ?? null
-      let prereleaseVersion = channels?.prereleaseVersion ?? null
+      stableVersion = channels?.stableVersion ?? stableVersion
+      prereleaseVersion = channels?.prereleaseVersion ?? prereleaseVersion
       // The GitHub feed is the usual source for both channels; when it is
       // unreachable the self-hosted bucket still knows what it publishes.
       if (metadataSource === 'self-hosted' && metadataBaseUrl) {
         const base = metadataBaseUrl
         const [stable, prerelease] = await Promise.all([
-          stableVersion ?? fetchChannelVersion(`${base}/${metadataChannelFile('latest')}`),
-          prereleaseVersion ?? fetchChannelVersion(`${base}/${metadataChannelFile('alpha')}`),
+          stableVersion === null
+            ? fetchChannelVersion(`${base}/${metadataChannelFile('latest')}`)
+            : null,
+          prereleaseVersion === null
+            ? fetchChannelVersion(`${base}/${metadataChannelFile('alpha')}`)
+            : null,
         ])
-        stableVersion = stable
-        prereleaseVersion = prerelease
+        stableVersion = stableVersion ?? stable
+        prereleaseVersion = prereleaseVersion ?? prerelease
       }
-      const target = state.version
-      patch({
-        stableVersion:
-          stableVersion ??
-          (target !== null && !target.includes('-') ? target : null),
-        prereleaseVersion:
-          prereleaseVersion ??
-          (target !== null && target.includes('-') ? target : null),
-      })
     }
+    // The checked channel always knows its own version, even when the other
+    // channel was not requested (alpha checks disabled).
+    const checkedVersion = state.version
+    if (checkedVersion !== null && !checkedVersion.includes('-')) {
+      stableVersion = stableVersion ?? checkedVersion
+    } else if (checkedVersion !== null) {
+      prereleaseVersion = prereleaseVersion ?? checkedVersion
+    }
+    patch({ stableVersion, prereleaseVersion })
     return snapshot()
   }
 

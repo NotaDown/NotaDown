@@ -107,7 +107,11 @@ export interface Platform {
   onOpenFiles(callback: () => void): () => void
   onCloseRequest(callback: (quit: boolean) => void): () => void
   confirmCloseWindow(quit: boolean): Promise<void>
-  checkForUpdate(allowPrerelease?: boolean, channel?: UpdateChannel): Promise<UpdateSnapshot>
+  checkForUpdate(
+    allowPrerelease?: boolean,
+    channel?: UpdateChannel,
+    force?: boolean,
+  ): Promise<UpdateSnapshot>
   downloadUpdate(source?: UpdateDownloadSource): Promise<void>
   cancelUpdate(): Promise<void>
   installUpdate(): Promise<void>
