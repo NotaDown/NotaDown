@@ -188,6 +188,16 @@ function startSelectedUpdate(): void {
   void update.download(selectedChoice.value?.channel)
 }
 
+async function copyDownloadUrl(): Promise<void> {
+  if (!downloadLabel.value) return
+  try {
+    await navigator.clipboard.writeText(downloadLabel.value)
+    ui.toast('success', t('toasts.linkCopied'))
+  } catch {
+    ui.toast('error', t('toasts.copyFailed'))
+  }
+}
+
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -314,7 +324,13 @@ function formatBytes(value: number): string {
               <span>{{ t('update.metadataSource', { source: sourceLabel }) }}</span>
               <template v-if="downloadLabel">
                 <span class="update-source__sep">·</span>
-                <span>{{ t('update.downloadAddress', { url: downloadLabel }) }}</span>
+                <button
+                  type="button"
+                  class="update-source__link"
+                  @click="copyDownloadUrl"
+                >
+                  {{ t('update.downloadAddress', { url: downloadLabel }) }}
+                </button>
               </template>
             </p>
 
@@ -577,6 +593,21 @@ function formatBytes(value: number): string {
 
 .update-source__sep {
   margin: 0 6px;
+}
+
+.update-source__link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.update-source__link:hover {
+  color: var(--nd-accent);
+  text-decoration: underline;
 }
 
 .update-progress__bar {

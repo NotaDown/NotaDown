@@ -639,7 +639,7 @@ export const zhCN = {
     folderUnavailable: '无法打开此文件夹，它可能已被移动、删除，或未获得访问权限。',
     unsupportedBrowser: '文件夹工作区需要 Chromium 内核浏览器，你仍然可以打开单个文件。',
     browserNoHistory: '当前浏览器环境无法使用本地版本历史。',
-    linkCopied: '链接已复制',
+    linkCopied: '已复制到剪贴板',
     moved: '已移动',
     externalChangeReloaded: '已重新加载磁盘上的版本。',
     externalChangeKept: '已保留你的版本，保存后将覆盖磁盘文件。',
