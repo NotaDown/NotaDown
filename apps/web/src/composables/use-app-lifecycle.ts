@@ -37,8 +37,27 @@ export function useAppLifecycle(commands: AppCommands): void {
       workspace.subscribeEvents((events) => void tabs.handleWorkspaceEvents(events)),
     )
 
-    await restoreSession()
-    await openPendingFiles()
+    // takeOpenFiles is synchronous (pending paths were enqueued in the main
+    // process before the renderer even started), so we fan it out with the
+    // session IPC to hide that round-trip.
+    const [paths, session] = await Promise.all([
+      platform.takeOpenFiles(),
+      settings.settings.restoreSession ? platform.loadSession() : Promise.resolve(null),
+    ])
+
+    // Restore workspace first — helps if double-clicked files live inside it.
+    if (settings.settings.restoreSession && session?.workspace) {
+      await workspace.restore(session.workspace)
+    }
+
+    // Open pending files from double-click before restoring old session tabs —
+    // that's the user's explicit intent when launching via file association.
+    if (paths.length) await tabs.openAbsolutePaths(paths)
+
+    if (settings.settings.restoreSession && session) {
+      await restoreSessionState(session, paths.length > 0)
+    }
+
     maybePromptDefaultApp()
 
     historyTimer = window.setInterval(() => void tabs.tickHistory(), 20_000)
@@ -70,22 +89,19 @@ export function useAppLifecycle(commands: AppCommands): void {
     if (paths.length) await tabs.openAbsolutePaths(paths)
   }
 
-  async function restoreSession(): Promise<void> {
-    if (!settings.settings.restoreSession) return
-    let session: SessionState | null = null
-    try {
-      session = await platform.loadSession()
-    } catch {
-      return
-    }
-    if (!session) return
-
-    if (session.workspace) await workspace.restore(session.workspace)
-
+  async function restoreSessionState(
+    session: SessionState,
+    hasPendingFiles: boolean,
+  ): Promise<void> {
+    // workspace was restored above if present; only tabs + UI state remain.
     if (session.tabs?.length) {
       const mapping = await tabs.restoreSessionTabs(session.tabs)
-      const active = session.activeTabKey ? mapping.get(session.activeTabKey) : undefined
-      if (active) tabs.activeKey = active
+      // When the app launched via double-click, don't hijack focus with an
+      // active tab from a previous session. Let openAbsolutePaths' tab stay active.
+      if (!hasPendingFiles && session.activeTabKey) {
+        const active = mapping.get(session.activeTabKey)
+        if (active) tabs.activeKey = active
+      }
     }
 
     ui.sidebarOpen = session.sidebarOpen

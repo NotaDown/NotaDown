@@ -194,7 +194,6 @@ if (!hasLock) {
   void app.whenReady().then(async () => {
     app.setAppUserModelId(isDev ? DEV_APP_USER_MODEL_ID : APP_USER_MODEL_ID)
     if (isDev && process.platform === 'darwin') app.dock?.setIcon(WINDOW_ICON)
-    await resolveWindowChrome()
 
     protocol.handle(DESKTOP_ASSET_SCHEME, (request) => {
       const filePath = assetFilePath(request.url)
@@ -202,8 +201,16 @@ if (!hasLock) {
       return net.fetch(pathToFileURL(filePath).toString())
     })
 
-    const menuTarget = () => BrowserWindow.getAllWindows()[0] ?? null
+    // Single IO-bound read. resolveWindowChrome receives the cached result so
+    // no duplicate settings.json read happens before the window is created.
     const settings = await loadSettings()
+    await resolveWindowChrome(settings)
+
+    // Window creation kicks off renderer load immediately; everything below
+    // (menu install, IPC handlers) runs in parallel with that load.
+    createWindow()
+
+    const menuTarget = () => BrowserWindow.getAllWindows()[0] ?? null
     let menuLocale = resolveMenuLocale(settings?.locale, app.getLocale())
     installMenu(menuTarget, menuLocale)
     const updateService = createDesktopUpdateService((snapshot) => {
@@ -223,7 +230,6 @@ if (!hasLock) {
       () => void recreateWindow(),
       updateService,
     )
-    createWindow()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

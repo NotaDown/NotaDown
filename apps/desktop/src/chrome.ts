@@ -22,12 +22,16 @@ export function getWindowChrome(): WindowChrome {
   return chrome
 }
 
-export async function resolveWindowChrome(): Promise<WindowChrome> {
-  let settings: Awaited<ReturnType<typeof loadSettings>> = null
-  try {
-    settings = await loadSettings()
-  } catch {
-    settings = null
+export async function resolveWindowChrome(
+  cachedSettings?: Awaited<ReturnType<typeof loadSettings>>,
+): Promise<WindowChrome> {
+  let settings = cachedSettings
+  if (settings === undefined) {
+    try {
+      settings = await loadSettings()
+    } catch {
+      settings = null
+    }
   }
 
   const titleBarMode: TitleBarMode =
