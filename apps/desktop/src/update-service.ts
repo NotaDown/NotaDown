@@ -3,7 +3,7 @@ import {
   GITHUB_RELEASES_FEED_URL,
   GITHUB_RELEASES_URL,
   PROJECT_REPOSITORY,
-  UPDATE_MIRRORS,
+  UPDATE_MIRROR_GROUPS,
   type UpdateChannel,
   type UpdateDownloadSource,
   type UpdateMetadataSource,
@@ -11,7 +11,7 @@ import {
   type UpdateUnsupportedReason,
 } from '@notadown/shared'
 
-const MIRROR_PROBE_TIMEOUT_MS = 6000
+const MIRROR_GROUP_PROBE_TIMEOUT_MS = 3000
 
 // electron-updater has no short request timeout, so a blocked github.com makes
 // its own check hang for a minute or more before failing. The channel is probed
@@ -109,6 +109,7 @@ export interface UpdateService {
 export interface UpdateServiceOptions {
   metadataBaseUrl?: string | null
   createCancellationToken: () => UpdateCancellationToken
+  mirrorGroups?: readonly (readonly string[])[]
 }
 
 export function getUnsupportedReason(
@@ -217,13 +218,17 @@ function isAcceptableProbe(response: Response, expectedSize: number | null): boo
   return true
 }
 
+function mirrorUrl(mirror: string, assetUrl: string): string {
+  return `${mirror.replace(/\/+$/, '')}/${assetUrl}`
+}
+
 async function probeMirror(
   mirror: string,
   assetUrl: string,
   expectedSize: number | null,
   signal: AbortSignal,
 ): Promise<boolean> {
-  const response = await fetch(`${mirror}/${assetUrl}`, {
+  const response = await fetch(mirrorUrl(mirror, assetUrl), {
     headers: { Range: 'bytes=0-0' },
     redirect: 'follow',
     signal,
@@ -236,19 +241,19 @@ async function probeMirror(
 }
 
 function raceMirrors(
+  candidates: readonly string[],
   assetUrl: string,
   expectedSize: number | null,
-  excluded: Set<string>,
   signal: AbortSignal,
+  timeoutMs: number,
 ): Promise<string | null> {
-  const candidates = UPDATE_MIRRORS.filter((mirror) => !excluded.has(mirror))
   if (candidates.length === 0 || signal.aborted) return Promise.resolve(null)
 
   return new Promise((resolve) => {
     let settled = false
     let remaining = candidates.length
     const controllers = candidates.map(() => new AbortController())
-    const timer = setTimeout(() => finish(null), MIRROR_PROBE_TIMEOUT_MS)
+    const timer = setTimeout(() => finish(null), timeoutMs)
 
     function onAbort(): void {
       finish(null)
@@ -285,6 +290,7 @@ export function createUpdateService(
   options: UpdateServiceOptions,
 ): UpdateService {
   const unsupportedReason = getUnsupportedReason(runtime)
+  const mirrorGroups = options.mirrorGroups ?? UPDATE_MIRROR_GROUPS
   const metadataBaseUrl =
     options.metadataBaseUrl?.trim().replace(/\/+$/, '') || null
   const canCheckMetadata = Boolean(metadataBaseUrl && updater.setFeedURL)
@@ -369,12 +375,12 @@ export function createUpdateService(
       original.call(provider, info).map((file) => {
         const resolved: ResolvedUpdateFileLike = {
           ...file,
-          url: new URL(`${mirror}/${file.url.href}`),
+          url: new URL(mirrorUrl(mirror, file.url.href)),
         }
         if (file.packageInfo) {
           resolved.packageInfo = {
             ...file.packageInfo,
-            path: `${mirror}/${file.packageInfo.path}`,
+            path: mirrorUrl(mirror, file.packageInfo.path),
           }
         }
         return resolved
@@ -697,32 +703,38 @@ export function createUpdateService(
 
       if (!target) throw lastError
 
-      const tried = new Set<string>()
-      while (true) {
-        patch({
-          status: 'downloading',
-          progress: 0,
-          transferred: 0,
-          total: null,
-          bytesPerSecond: null,
-        })
-        const mirror = await raceMirrors(
-          target.url,
-          target.size,
-          tried,
-          operation.mirrorAbort.signal,
-        )
-        if (!mirror) throw lastError
-        tried.add(mirror)
-        patch({ downloadUrl: `${mirror}/${target.url}` })
-        try {
-          await downloadFromMirror(mirror, operation.token)
-          return
-        } catch (error) {
-          if (operation.cancelled) throw error
-          lastError = error
+      for (const group of mirrorGroups) {
+        const failedInGroup = new Set<string>()
+
+        while (true) {
+          patch({
+            status: 'downloading',
+            progress: 0,
+            transferred: 0,
+            total: null,
+            bytesPerSecond: null,
+          })
+          const mirror = await raceMirrors(
+            group.filter((candidate) => !failedInGroup.has(candidate)),
+            target.url,
+            target.size,
+            operation.mirrorAbort.signal,
+            MIRROR_GROUP_PROBE_TIMEOUT_MS,
+          )
+          if (!mirror) break
+
+          failedInGroup.add(mirror)
+          patch({ downloadUrl: mirrorUrl(mirror, target.url) })
+          try {
+            await downloadFromMirror(mirror, operation.token)
+            return
+          } catch (error) {
+            if (operation.cancelled) throw error
+            lastError = error
+          }
         }
       }
+      throw lastError
     } catch (error) {
       if (operation.cancelled) return
       fallbackActive = false

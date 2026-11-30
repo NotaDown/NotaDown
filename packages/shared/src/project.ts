@@ -23,6 +23,10 @@ export function githubReleaseDownloadUrl(tag: string, asset: string): string {
 export const UPDATE_METADATA_BASE_URL = config.update.metadataBaseUrl
 
 // GitHub proxies used for installer bytes only, in path-prefix form
-// (<mirror>/https://github.com/...). They are probed concurrently and the
-// first one that answers for the expected asset wins.
-export const UPDATE_MIRRORS: readonly string[] = config.update.mirrors
+// (<mirror>/https://github.com/...). Groups are tried in order; mirrors
+// inside a group are probed concurrently and the first one that answers for
+// the expected asset wins.
+export const UPDATE_MIRROR_GROUPS: readonly (readonly string[])[] =
+  config.update.mirrors
+
+export const UPDATE_MIRRORS: readonly string[] = UPDATE_MIRROR_GROUPS.flat()

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GITHUB_LATEST_RELEASE_URL,
   GITHUB_REPO_URL,
+  UPDATE_MIRROR_GROUPS,
   UPDATE_MIRRORS,
   githubReleaseDownloadUrl,
   githubReleaseTagUrl,
@@ -22,10 +23,27 @@ const GITHUB_HOST = new URL(GITHUB_REPO_URL).host
 const MIRROR_PRIMARY = UPDATE_MIRRORS[0]
 const MIRROR_SECONDARY = UPDATE_MIRRORS[1]
 const MIRROR_HOSTS = UPDATE_MIRRORS.map((mirror) => new URL(mirror).host)
+const FIRST_GROUP_HOSTS = UPDATE_MIRROR_GROUPS[0].map(
+  (mirror) => new URL(mirror).host,
+)
 const INSTALLER_ASSET = 'NotaDown.1.3.0-x64.exe'
 const GITHUB_INSTALLER_URL = githubReleaseDownloadUrl('v1.3.0', INSTALLER_ASSET)
 const MIRRORED_INSTALLER_URL = `${MIRROR_PRIMARY}/${GITHUB_INSTALLER_URL}`
 const METADATA_BASE = 'https://updates.example.test'
+
+function mirrorDownloadUrl(mirror: string): string {
+  return `${mirror.replace(/\/+$/, '')}/${GITHUB_INSTALLER_URL}`
+}
+
+function mirrorProbeResponse(): Response {
+  return new Response(null, {
+    status: 206,
+    headers: {
+      'content-type': 'application/octet-stream',
+      'content-range': 'bytes 0-0/1000',
+    },
+  })
+}
 
 const selfHostedFeed = (channel: 'latest' | 'alpha') => ({
   provider: 'generic',
@@ -82,7 +100,10 @@ const runtime = (overrides: Partial<UpdateRuntime> = {}): UpdateRuntime => ({
 
 function setup(
   overrides: Partial<UpdateRuntime> = {},
-  options: { metadataBaseUrl?: string } = {},
+  options: {
+    metadataBaseUrl?: string
+    mirrorGroups?: readonly (readonly string[])[]
+  } = {},
 ) {
   const updater = new FakeUpdater()
   const events: UpdateSnapshot[] = []
@@ -743,17 +764,9 @@ describe('createUpdateService', () => {
       })
 
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input)
-      if (url.startsWith(`${MIRROR_PRIMARY}/`)) {
-        return new Response(null, {
-          status: 206,
-          headers: {
-            'content-type': 'application/octet-stream',
-            'content-range': 'bytes 0-0/1000',
-          },
-        })
+      if (String(input).startsWith(`${MIRROR_PRIMARY}/`)) {
+        return mirrorProbeResponse()
       }
-      if (url.startsWith(`${MIRROR_SECONDARY}/`)) throw new Error('blocked')
       return new Response('forbidden', { status: 403 })
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -762,13 +775,124 @@ describe('createUpdateService', () => {
 
     expect(mirroredUrl).toBe(MIRRORED_INSTALLER_URL)
     expect(updater.downloadUpdate).toHaveBeenCalledTimes(2)
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(UPDATE_MIRROR_GROUPS[0].length)
+    for (const [input] of fetchMock.mock.calls) {
+      expect(FIRST_GROUP_HOSTS).toContain(new URL(String(input)).host)
+    }
     expect(updater.disableDifferentialDownload).toBe(false)
     expect(service.getState()).toMatchObject({
       status: 'downloading',
       error: null,
       downloadUrl: MIRRORED_INSTALLER_URL,
     })
+  })
+
+  it('moves to the next mirror group only after the whole first group fails', async () => {
+    const { updater, service } = setup(
+      {},
+      {
+        mirrorGroups: [
+          ['https://first-group.test'],
+          ['https://second-group.test'],
+        ],
+      },
+    )
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).startsWith('https://first-group.test/')) {
+        return new Response('forbidden', { status: 403 })
+      }
+      return mirrorProbeResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(urls).toEqual([mirrorDownloadUrl('https://second-group.test')])
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).startsWith('https://first-group.test/'),
+      ),
+    ).toBe(true)
+  })
+
+  it('does not probe later groups when the first group succeeds', async () => {
+    const { updater, service } = setup(
+      {},
+      {
+        mirrorGroups: [
+          ['https://first-group.test'],
+          ['https://second-group.test'],
+        ],
+      },
+    )
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).startsWith('https://first-group.test/')) {
+        return mirrorProbeResponse()
+      }
+      return new Response('forbidden', { status: 403 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(urls).toEqual([mirrorDownloadUrl('https://first-group.test')])
+    expect(
+      fetchMock.mock.calls.every(([input]) =>
+        String(input).startsWith('https://first-group.test/'),
+      ),
+    ).toBe(true)
+  })
+
+  it('retries the same mirror when it appears in a later group', async () => {
+    const { updater, service } = setup(
+      {},
+      {
+        mirrorGroups: [
+          ['https://shared-group.test'],
+          ['https://shared-group.test'],
+        ],
+      },
+    )
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate
+      .mockImplementationOnce(async () => {
+        const update = updater.updateInfoAndProvider!
+        urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+        throw new Error('first attempt failed')
+      })
+      .mockImplementation(async () => {
+        const update = updater.updateInfoAndProvider!
+        urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+      })
+    const fetchMock = vi.fn(async () => mirrorProbeResponse())
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(urls).toEqual([
+      mirrorDownloadUrl('https://shared-group.test'),
+      mirrorDownloadUrl('https://shared-group.test'),
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('downloads only from a mirror when the source is mirror', async () => {
