@@ -2,6 +2,19 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.3
+
+### 🚀 Features
+
+- Allow cancelling update downloads (d997e33)
+- **i18n:** Add Traditional Chinese support (984ce39)
+
+### 🏡 Chores
+
+- **deps:** Bump pnpm to 12.23.0 (a4a4f45)
+- **deps:** Refresh the lockfile (0247cbf)
+
+
 ## v0.4.0-alpha.2
 
 ### 🩹 Bug Fixes
