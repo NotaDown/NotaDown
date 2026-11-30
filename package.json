@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "changelogen": "^0.6.2",
-    "concurrently": "^10.0.6",
+    "concurrently": "^10.0.7",
     "wait-on": "^9.5.1"
   }
 }
