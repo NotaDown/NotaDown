@@ -95,10 +95,14 @@ export function useAppLifecycle(commands: AppCommands): void {
   ): Promise<void> {
     // workspace was restored above if present; only tabs + UI state remain.
     if (session.tabs?.length) {
+      // Restoring session tabs activates each of them, so remember the tab
+      // opened via double-click and put it back on top afterwards.
+      const launchActiveKey = hasPendingFiles ? tabs.activeKey : null
       const mapping = await tabs.restoreSessionTabs(session.tabs)
-      // When the app launched via double-click, don't hijack focus with an
-      // active tab from a previous session. Let openAbsolutePaths' tab stay active.
-      if (!hasPendingFiles && session.activeTabKey) {
+      const launchTab = launchActiveKey ? tabs.findTab(launchActiveKey) : null
+      if (launchTab) {
+        tabs.activate(launchTab.key)
+      } else if (session.activeTabKey) {
         const active = mapping.get(session.activeTabKey)
         if (active) tabs.activeKey = active
       }
