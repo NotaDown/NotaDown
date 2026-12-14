@@ -2,6 +2,13 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.5
+
+### 🩹 Bug Fixes
+
+- **tabs:** Keep the double-clicked file's tab active after session restore (e717559)
+
+
 ## v0.4.0-alpha.4
 
 ### 🚀 Features
