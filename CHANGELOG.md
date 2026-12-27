@@ -2,6 +2,18 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.5.0-alpha.2
+
+### 🚀 Features
+
+- **web:** Inject a Content Security Policy into production builds (577a383)
+
+### 🩹 Bug Fixes
+
+- **release:** Exclude the pages artifact from release assets (0b9d4af)
+- **update:** Bypass CDN cache when reading self-hosted channel versions (7e10d58)
+
+
 ## v0.5.0-alpha.1
 
 ### 🚀 Features
