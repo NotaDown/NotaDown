@@ -10,7 +10,15 @@ export type DensityLevel = 'compact' | 'default' | 'comfortable'
 
 export type LocalePreference = 'system' | 'en-US' | 'zh-CN' | 'zh-TW'
 
-export type ThemeId = 'default' | 'paper' | 'nordic' | 'contrast'
+export type ThemeId =
+  | 'default'
+  | 'paper'
+  | 'nordic'
+  | 'contrast'
+  | 'sakura'
+  | 'forest'
+  | 'twilight'
+  | 'amber'
 
 export type SidebarView = 'files' | 'search' | 'outline' | 'history'
 

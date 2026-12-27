@@ -8,6 +8,7 @@ import type {
   DensityLevel,
 } from './types'
 import type { UpdateDownloadSource } from './update'
+import { THEMES } from './themes'
 
 export interface AppSettings {
   locale: LocalePreference
@@ -111,7 +112,7 @@ const NUMBER_RULES: Partial<Record<keyof AppSettings, NumberRule>> = {
 const COLOR_MODES = new Set(['system', 'light', 'dark'])
 const PAGE_WIDTHS = new Set(['very-narrow', 'narrow', 'default', 'wide', 'full'])
 const DENSITY_LEVELS = new Set(['compact', 'default', 'comfortable'])
-const THEMES = new Set(['default', 'paper', 'nordic', 'contrast'])
+const THEME_IDS = new Set<string>(THEMES.map((theme) => theme.id))
 const LOCALES = new Set(['system', 'en-US', 'zh-CN', 'zh-TW'])
 const IMAGE_MODES = new Set([
   'document-assets',
@@ -142,7 +143,7 @@ export function normalizeSettings(input: unknown): AppSettings {
       if (key === 'pageWidth' && !PAGE_WIDTHS.has(value)) continue
       if (key === 'uiDensity' && !DENSITY_LEVELS.has(value)) continue
       if (key === 'contentDensity' && !DENSITY_LEVELS.has(value)) continue
-      if (key === 'theme' && !THEMES.has(value)) continue
+      if (key === 'theme' && !THEME_IDS.has(value)) continue
       if (key === 'titleBarMode' && !['integrated', 'native'].includes(value)) continue
       if (key === 'locale' && !LOCALES.has(value)) continue
       if (key === 'imageStorage' && !IMAGE_MODES.has(value)) continue
