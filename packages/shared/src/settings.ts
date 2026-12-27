@@ -34,6 +34,7 @@ export interface AppSettings {
   updateDownloadSource: UpdateDownloadSource
   skippedUpdateVersion: string
   confirmDelete: boolean
+  developerMode: boolean
   imageStorage: ImageStorageMode
   imageFileNamePattern: string
   documentAssetsDir: string
@@ -71,6 +72,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateDownloadSource: 'auto',
   skippedUpdateVersion: '',
   confirmDelete: true,
+  developerMode: false,
   imageStorage: 'document-assets',
   imageFileNamePattern: '${timestamp}-${random}',
   documentAssetsDir: 'assets',

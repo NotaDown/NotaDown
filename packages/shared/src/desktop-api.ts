@@ -104,6 +104,7 @@ export interface DesktopInvokeMap {
   setTitleBarOverlay: { args: [color: string, symbolColor: string]; result: void }
   openExternal: { args: [url: string]; result: void }
   openDefaultAppSettings: { args: []; result: void }
+  openDevTools: { args: []; result: void }
   takeOpenFiles: { args: []; result: string[] }
   closeWindow: { args: [quit: boolean]; result: void }
   checkForUpdate: {

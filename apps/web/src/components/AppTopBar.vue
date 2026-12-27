@@ -69,6 +69,10 @@ const menuItems = computed<MenuItem[]>(() => {
   add('view.sourceMode', 'view.focusMode', 'view.typewriterMode', 'view.colorMode')
   separator()
   add('settings.open', 'help.shortcuts', 'help.checkUpdates', 'help.about')
+  if (commands.get('view.openDevTools')) {
+    separator()
+    add('view.openDevTools')
+  }
   return items
 })
 

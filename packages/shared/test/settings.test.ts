@@ -60,4 +60,10 @@ describe('normalizeSettings', () => {
       false,
     )
   })
+
+  it('defaults developer mode off and accepts a boolean', () => {
+    expect(normalizeSettings({}).developerMode).toBe(false)
+    expect(normalizeSettings({ developerMode: true }).developerMode).toBe(true)
+    expect(normalizeSettings({ developerMode: 'yes' }).developerMode).toBe(false)
+  })
 })

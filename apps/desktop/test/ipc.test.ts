@@ -261,6 +261,18 @@ describe('registerIpcHandlers', () => {
     expect(mocks.openFiles.takeOpenFiles).toHaveBeenCalledOnce()
   })
 
+  it('opens developer tools for the sender window', async () => {
+    const openDevTools = vi.fn()
+    mocks.electron.fromWebContents.mockReturnValueOnce({ webContents: { openDevTools } })
+    await expect(invoke('openDevTools')).resolves.toBeUndefined()
+    expect(openDevTools).toHaveBeenCalledOnce()
+  })
+
+  it('rejects opening developer tools without a sender window', async () => {
+    mocks.electron.fromWebContents.mockReturnValueOnce(null)
+    await expect(invoke('openDevTools')).rejects.toThrow('NO_WINDOW')
+  })
+
   it('confirms window close requests', async () => {
     await expect(invoke('closeWindow', true)).resolves.toBeUndefined()
     expect(mocks.windowClose.confirmWindowClose).toHaveBeenCalledWith(window, true)

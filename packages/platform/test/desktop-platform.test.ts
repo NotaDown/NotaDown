@@ -338,3 +338,13 @@ describe('DesktopPlatform.watchDocument', () => {
     })
   })
 })
+
+describe('DesktopPlatform developer tools', () => {
+  it('reports devtools support and forwards the request to the bridge', async () => {
+    const { platform, calls } = await createPlatform()
+
+    expect(platform.capabilities.devTools).toBe(true)
+    await platform.openDevTools()
+    expect(calls).toContainEqual({ method: 'openDevTools', args: [] })
+  })
+})

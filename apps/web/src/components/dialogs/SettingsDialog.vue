@@ -51,6 +51,7 @@ const ui = useUiStore()
 const isDesktop = platform.kind === 'desktop'
 const isPrereleaseBuild = platform.version.includes('-')
 const canDefaultAppSettings = platform.capabilities.defaultAppSettings
+const canDevTools = platform.capabilities.devTools
 
 const draft = reactive<AppSettings>({ ...settings.settings })
 const section = ref<SettingsSection>(ui.settingsSection)
@@ -445,6 +446,25 @@ async function clearHistory(): Promise<void> {
                       {{ t('settings.generalSection.recreateWindow') }}
                     </button>
                   </div>
+                </div>
+
+                <div v-if="canDevTools" class="nd-field-row">
+                  <div>
+                    <label class="nd-field-label" for="settings-developer-mode">
+                      {{ t('settings.generalSection.developerMode') }}
+                    </label>
+                    <p class="nd-field-hint">
+                      {{ t('settings.generalSection.developerModeHint') }}
+                    </p>
+                  </div>
+                  <label class="nd-switch nd-field-control">
+                    <input
+                      id="settings-developer-mode"
+                      v-model="draft.developerMode"
+                      type="checkbox"
+                    />
+                    <span class="nd-switch-track" />
+                  </label>
                 </div>
 
                 <div v-if="canDefaultAppSettings" class="nd-field-row">

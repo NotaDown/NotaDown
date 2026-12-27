@@ -64,6 +64,7 @@ export const zhTW = {
     checkForUpdates: '檢查更新…',
     about: '關於 NotaDown',
     showMenu: '選單',
+    openDevTools: '開啟開發者工具',
   },
   welcome: {
     title: 'NotaDown',
@@ -350,6 +351,8 @@ export const zhTW = {
       restoreSessionHint: '啟動 NotaDown 時重新開啟上次的工作區和分頁。',
       confirmDelete: '刪除前確認',
       confirmDeleteHint: '刪除檔案或資料夾時顯示確認提示。',
+      developerMode: '開發者模式',
+      developerModeHint: '在右上角選單中顯示「開啟開發者工具」。',
       titleBar: '視窗標題列',
       titleBarIntegrated: '與 NotaDown 介面整合',
       titleBarNative: '使用系統標題列',

@@ -50,6 +50,7 @@ export class DesktopPlatform implements Platform {
       pdfExport: true,
       revealInFolder: true,
       defaultAppSettings: bridge.platform === 'win32',
+      devTools: true,
     }
   }
 
@@ -351,6 +352,10 @@ export class DesktopPlatform implements Platform {
 
   async openDefaultAppSettings(): Promise<void> {
     await this.bridge.invoke('openDefaultAppSettings')
+  }
+
+  async openDevTools(): Promise<void> {
+    await this.bridge.invoke('openDevTools')
   }
 
   getPathForFile(file: File): string | null {

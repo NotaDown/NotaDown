@@ -40,6 +40,7 @@ export interface PlatformCapabilities {
   pdfExport: boolean
   revealInFolder: boolean
   defaultAppSettings: boolean
+  devTools: boolean
 }
 
 export interface WorkspaceInfo {

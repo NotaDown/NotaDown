@@ -101,6 +101,7 @@ export class WebPlatform implements Platform {
       pdfExport: true,
       revealInFolder: false,
       defaultAppSettings: false,
+      devTools: false,
     }
   }
 
@@ -654,6 +655,10 @@ export class WebPlatform implements Platform {
   }
 
   async openDefaultAppSettings(): Promise<void> {
+    throw new Error('UNSUPPORTED')
+  }
+
+  async openDevTools(): Promise<void> {
     throw new Error('UNSUPPORTED')
   }
 

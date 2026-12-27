@@ -230,6 +230,16 @@ export function useAppCommands(): AppCommands {
       title: t('menu.about'),
       run: () => ui.openSettings('about'),
     },
+    ...(settings.settings.developerMode && appPlatform.capabilities.devTools
+      ? [
+          {
+            id: 'view.openDevTools',
+            group: 'view' as const,
+            title: t('menu.openDevTools'),
+            run: () => appPlatform.openDevTools(),
+          },
+        ]
+      : []),
   ])
 
   async function openWorkspaceFolder(): Promise<void> {

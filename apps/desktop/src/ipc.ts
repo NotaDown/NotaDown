@@ -245,6 +245,12 @@ async function dispatch(
       return undefined
     }
 
+    case 'openDevTools': {
+      if (!window) throw new Error('NO_WINDOW')
+      window.webContents.openDevTools()
+      return undefined
+    }
+
     case 'takeOpenFiles':
       return takeOpenFiles()
 

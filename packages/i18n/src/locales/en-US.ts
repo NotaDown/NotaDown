@@ -64,6 +64,7 @@ export const enUS = {
     checkForUpdates: 'Check for updates…',
     about: 'About NotaDown',
     showMenu: 'Menu',
+    openDevTools: 'Open Devtools',
   },
   welcome: {
     title: 'NotaDown',
@@ -351,6 +352,8 @@ export const enUS = {
       restoreSessionHint: 'Reopen your last workspace and tabs when NotaDown starts.',
       confirmDelete: 'Ask before deleting',
       confirmDeleteHint: 'Show a confirmation dialog for files and folders.',
+      developerMode: 'Developer mode',
+      developerModeHint: 'Show the Open Devtools item in the top-right menu.',
       titleBar: 'Window title bar',
       titleBarIntegrated: 'Integrated with NotaDown',
       titleBarNative: 'Use the system title bar',
