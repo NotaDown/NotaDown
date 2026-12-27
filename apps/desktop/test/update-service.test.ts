@@ -410,6 +410,54 @@ describe('createUpdateService', () => {
     })
   })
 
+  it('replaces a cached alpha version with the one just checked from self-hosted metadata', async () => {
+    const { updater, service } = setup(
+      { currentVersion: '0.4.0-alpha.7' },
+      { metadataBaseUrl: METADATA_BASE },
+    )
+    let offline = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url === GITHUB_LATEST_RELEASE_URL || url.endsWith('/releases.atom')) {
+          if (offline) {
+            throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+          }
+          return new Response(releaseFeed(['v0.4.0-alpha.7', 'v0.3.0']), { status: 200 })
+        }
+        if (url === `${METADATA_BASE}/latest.yml`) return new Response('version: 0.3.0')
+        if (url === `${METADATA_BASE}/alpha.yml`) {
+          return new Response(`version: ${offline ? '0.4.0-alpha.8' : '0.4.0-alpha.7'}`)
+        }
+        return new Response('{}', { status: 200 })
+      }),
+    )
+    updater.checkForUpdates.mockImplementationOnce(async () => {
+      updater.emit('update-not-available', { version: '0.4.0-alpha.7' })
+      return { updateInfo: { version: '0.4.0-alpha.7' } }
+    })
+    await service.check(true, 'alpha', true)
+
+    // A later check cannot reach GitHub, so the cached alpha.7 from the earlier
+    // check has to give way to the self-hosted channel's alpha.8.
+    offline = true
+    updater.checkForUpdates.mockImplementationOnce(async () => {
+      updater.emit('update-available', { version: '0.4.0-alpha.8' })
+      return { updateInfo: { version: '0.4.0-alpha.8' } }
+    })
+
+    const state = await service.check(true, 'alpha', true)
+
+    expect(state).toMatchObject({
+      status: 'available',
+      version: '0.4.0-alpha.8',
+      metadataSource: 'self-hosted',
+      stableVersion: '0.3.0',
+      prereleaseVersion: '0.4.0-alpha.8',
+    })
+  })
+
   it('keeps the channel versions while a plain check runs', async () => {
     const { updater, service } = setup()
     vi.stubGlobal(

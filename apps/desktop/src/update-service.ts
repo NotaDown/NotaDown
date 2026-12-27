@@ -667,29 +667,26 @@ export function createUpdateService(
       const channels = await releaseChannels
       stableVersion = channels?.stableVersion ?? stableVersion
       prereleaseVersion = channels?.prereleaseVersion ?? prereleaseVersion
-      // The GitHub feed is the usual source for both channels; when it is
-      // unreachable the self-hosted bucket still knows what it publishes.
+      // The GitHub feed is the usual source for both channels; when GitHub is
+      // unreachable the self-hosted bucket still knows what it publishes, so
+      // its channel files also refresh values cached from an earlier check.
       if (metadataSource === 'self-hosted' && metadataBaseUrl) {
         const base = metadataBaseUrl
         const [stable, prerelease] = await Promise.all([
-          stableVersion === null
-            ? fetchChannelVersion(`${base}/${metadataChannelFile('latest')}`)
-            : null,
-          prereleaseVersion === null
-            ? fetchChannelVersion(`${base}/${metadataChannelFile('alpha')}`)
-            : null,
+          fetchChannelVersion(`${base}/${metadataChannelFile('latest')}`),
+          fetchChannelVersion(`${base}/${metadataChannelFile('alpha')}`),
         ])
-        stableVersion = stableVersion ?? stable
-        prereleaseVersion = prereleaseVersion ?? prerelease
+        stableVersion = stable ?? stableVersion
+        prereleaseVersion = prerelease ?? prereleaseVersion
       }
     }
-    // The checked channel always knows its own version, even when the other
-    // channel was not requested (alpha checks disabled).
+    // The channel that was just checked resolved its version from live
+    // metadata, so it beats both the release feed and any earlier cached value.
     const checkedVersion = state.version
     if (checkedVersion !== null && !checkedVersion.includes('-')) {
-      stableVersion = stableVersion ?? checkedVersion
+      stableVersion = checkedVersion
     } else if (checkedVersion !== null) {
-      prereleaseVersion = prereleaseVersion ?? checkedVersion
+      prereleaseVersion = checkedVersion
     }
     patch({ stableVersion, prereleaseVersion })
     return snapshot()
