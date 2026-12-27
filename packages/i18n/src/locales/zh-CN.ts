@@ -130,7 +130,8 @@ export const zhCN = {
     checkPrerelease: '检查 alpha 版本更新',
     checkPrereleaseOnce: '（仅本次）',
     metadataSource: '来源 {source}',
-    downloadAddress: '下载 {url}',
+    downloadAddress: '下载',
+    clickToCopy: '点击复制',
   },
   tabs: {
     saved: '已保存',

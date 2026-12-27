@@ -131,7 +131,8 @@ export const enUS = {
     checkPrerelease: 'Check for alpha updates',
     checkPrereleaseOnce: '(this check only)',
     metadataSource: 'Source {source}',
-    downloadAddress: 'Download {url}',
+    downloadAddress: 'Download',
+    clickToCopy: 'Click to copy',
   },
   tabs: {
     saved: 'Saved',

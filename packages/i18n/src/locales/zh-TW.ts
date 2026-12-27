@@ -130,7 +130,8 @@ export const zhTW = {
     checkPrerelease: '檢查 alpha 版本更新',
     checkPrereleaseOnce: '（僅限本次）',
     metadataSource: '來源 {source}',
-    downloadAddress: '下載 {url}',
+    downloadAddress: '下載',
+    clickToCopy: '點擊複製',
   },
   tabs: {
     saved: '已儲存',

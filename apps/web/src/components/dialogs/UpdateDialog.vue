@@ -348,13 +348,22 @@ function formatBytes(value: number): string {
               <span>{{ t('update.metadataSource', { source: sourceLabel }) }}</span>
               <template v-if="downloadLabel">
                 <span class="update-source__sep">·</span>
+                <span class="update-source__label">{{ t('update.downloadAddress') }}</span>
                 <button
                   type="button"
                   class="update-source__link"
+                  aria-describedby="update-download-tooltip"
                   @click="copyDownloadUrl"
                 >
-                  {{ t('update.downloadAddress', { url: downloadLabel }) }}
+                  {{ downloadLabel }}
                 </button>
+                <span
+                  id="update-download-tooltip"
+                  class="update-source__tooltip"
+                  role="tooltip"
+                >
+                  {{ t('update.clickToCopy') }}
+                </span>
               </template>
             </p>
 
@@ -638,6 +647,7 @@ function formatBytes(value: number): string {
 }
 
 .update-source {
+  position: relative;
   margin: -6px 0 0;
   color: var(--nd-text-muted);
   font-family: var(--nd-font-mono);
@@ -650,6 +660,10 @@ function formatBytes(value: number): string {
   margin: 0 6px;
 }
 
+.update-source__label {
+  color: var(--nd-text-muted);
+}
+
 .update-source__link {
   padding: 0;
   border: none;
@@ -657,12 +671,55 @@ function formatBytes(value: number): string {
   color: inherit;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
+  transition: color 0.12s ease;
 }
 
-.update-source__link:hover {
+.update-source__link:hover,
+.update-source__link:focus-visible {
   color: var(--nd-accent);
-  text-decoration: underline;
+  text-decoration: none;
+}
+
+.update-source__tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: var(--nd-radius-sm);
+  background: var(--nd-text);
+  box-shadow: var(--nd-shadow);
+  color: var(--nd-bg-elevated);
+  font-family: var(--nd-font-ui);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(2px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease,
+    visibility 0.12s;
+}
+
+.update-source__tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 12px;
+  border: 4px solid transparent;
+  border-top-color: var(--nd-text);
+}
+
+.update-source__link:hover ~ .update-source__tooltip,
+.update-source__link:focus-visible ~ .update-source__tooltip {
+  visibility: visible;
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .update-progress__bar {
