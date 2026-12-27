@@ -598,9 +598,9 @@ function formatBytes(value: number): string {
 
 .update-versions__value-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   min-height: 18px;
 }
 
