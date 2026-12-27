@@ -176,6 +176,11 @@ jobs:
     needs:
       - desktop-windows
       - desktop-linux
+      # macOS is intentionally left out: the app has no in-app updater there
+      # (getUnsupportedReason() returns 'platform' on darwin, and Squirrel.Mac
+      # would require a signed and notarized build), so macOS users download
+      # the DMG manually. The mirror only holds the Windows exe and Linux AppImage.
+      # - desktop-macos
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     # Only read access: this job never writes to the repository or to a
