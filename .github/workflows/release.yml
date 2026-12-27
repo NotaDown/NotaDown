@@ -78,19 +78,13 @@ jobs:
           path: notadown-web.zip
           if-no-files-found: error
 
-  desktop:
+  # One job per platform so each package can be inspected and re-run on its
+  # own, and so the CNB mirror does not wait for macOS. All three start
+  # alongside web right after validate.
+  desktop-windows:
+    name: Package desktop (windows)
     needs: validate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact: windows
-          - os: macos-latest
-            artifact: macos
-          - os: ubuntu-latest
-            artifact: linux
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -107,10 +101,62 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.artifact }}
+          name: desktop-windows
           path: |
             apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  desktop-macos:
+    name: Package desktop (macos)
+    needs: validate
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+
+      - name: Package desktop edition
+        run: pnpm package:desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos
+          path: |
             apps/desktop/release/*.dmg
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  desktop-linux:
+    name: Package desktop (linux)
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+
+      - name: Package desktop edition
+        run: pnpm package:desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux
+          path: |
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
             apps/desktop/release/*.blockmap
@@ -120,14 +166,16 @@ jobs:
   # Mirrors the desktop updater installers (Windows exe, Linux AppImage) to the
   # public CNB release repository clients probe before any GitHub proxy. Needs the
   # repository secret CNB_TOKEN and the repository/tag from project.config.json
-  # (update.mirrors, the mirror whose kind is "cnb"). Runs after desktop and before
-  # publish, so installers are downloadable from CNB before any channel file
-  # (the GitHub Release's latest*.yml or the COS copy) points at the version.
-  # A failure blocks publish on purpose; re-run failed jobs after fixing it.
-  # See docs/release-process.md.
+  # (update.mirrors, the mirror whose kind is "cnb"). Runs after the two
+  # desktop jobs it mirrors and before publish, so installers are downloadable
+  # from CNB before any channel file (the GitHub Release's latest*.yml or the
+  # COS copy) points at the version. A failure blocks publish on purpose;
+  # re-run failed jobs after fixing it. See docs/release-process.md.
   desktop-mirror-cnb:
     name: Mirror desktop installers to CNB
-    needs: desktop
+    needs:
+      - desktop-windows
+      - desktop-linux
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     # Only read access: this job never writes to the repository or to a
@@ -165,7 +213,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     needs:
       - web
-      - desktop
+      - desktop-windows
+      - desktop-macos
+      - desktop-linux
       - desktop-mirror-cnb
     runs-on: ubuntu-latest
     steps:
@@ -238,12 +288,13 @@ jobs:
           # a plain v1.2.3 tag publishes as the current stable release.
           prerelease: ${{ contains(github.ref_name, '-') }}
 
-  # Publishes the web build of this release to GitHub Pages. Kept separate from
-  # publish so a failed deployment is retried on its own; the build itself comes
-  # from the web job's Pages artifact. Requires the one-time Pages setup in
-  # docs/release-process.md.
+  # Publishes the web build of this release to GitHub Pages. Depends only on
+  # web (which uploads the Pages artifact), so the site deploys in parallel
+  # with the desktop packaging instead of waiting for the release. Kept
+  # separate from publish so a failed deployment is retried on its own.
+  # Requires the one-time Pages setup in docs/release-process.md.
   pages:
-    needs: publish
+    needs: web
     # Stable releases only: the live site always mirrors the newest stable version.
     if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest

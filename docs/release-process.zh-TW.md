@@ -5,11 +5,11 @@
 1. 修改倉庫根目錄 [package.json](../package.json) 的 `version`。它是唯一被納入版本管理的版本號：網頁建置會將它注入 `__APP_VERSION__`，[apps/desktop/scripts/builder.mjs](../apps/desktop/scripts/builder.mjs) 在封裝時寫入桌面端資訊清單檔，安裝程式中介資料、`app.getVersion()` 與產物檔案名稱都取自這裡。各 workspace 套件不再自帶版本號。
 2. 執行 `pnpm changelog`，由上一個發佈以來的 conventional commits 產生 `## v1.2.3` 小節並寫入 [CHANGELOG.md](../CHANGELOG.md)
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
-4. `git tag v1.2.3` → `git push origin v1.2.3`，觸發 [release.yml](../.github/workflows/release.yml)：`validate` 校驗 tag 與根版本一致，`web` 與 `desktop` 在三個平台平行建置，`publish` 取 CHANGELOG.md 中對應的 `## v1.2.3` 小節，附加各平台下載連結（中國國內鏡像連結經由 EdgeOne 跳轉網域），然後建立 GitHub Release。正式版下 `web` 任務還會上傳一份 Pages 產物，Release 建立完成後由 `pages` 任務部署。
+4. `git tag v1.2.3` → `git push origin v1.2.3`，觸發 [release.yml](../.github/workflows/release.yml)：`validate` 校驗 tag 與根版本一致，`web` 與 `desktop-windows`、`desktop-macos`、`desktop-linux` 三個桌面任務平行建置，`publish` 取 CHANGELOG.md 中對應的 `## v1.2.3` 小節，附加各平台下載連結（中國國內鏡像連結經由 EdgeOne 跳轉網域），然後建立 GitHub Release。正式版下 `web` 任務還會上傳一份 Pages 產物，`pages` 任務只等 `web` 完成就立即部署，與桌面端封裝、Release 建立平行進行。
 5. 開啟驗證。
 6. 確認 `desktop-mirror-cnb` 任務在 `publish` 之前把安裝程式鏡像到了 CNB 第一梯隊更新來源。它失敗會攔住發佈，修好後在 Actions 裡重新執行失敗的任務即可，見下節。
 7. 確認 `metadata` 任務把頻道檔案傳到了自建更新來源（正式版重新整理 `latest*.yml`，並把 `alpha*.yml` 指向最新的預發佈版；預發佈版只重新整理 `alpha*.yml`）。該任務失敗時在 Actions 裡單獨重跑它即可，見下節。
-8. 正式版發佈後確認 `pages` 任務把網頁版部署上線了（預發佈版跳過）。該任務失敗時同樣在 Actions 裡單獨重跑它，見下節。
+8. 正式版確認 `pages` 任務把網頁版部署上線了（它與桌面端封裝平行，不等待 Release；預發佈版跳過）。該任務失敗時同樣在 Actions 裡單獨重跑它，見下節。
 
 版本號帶連字號後綴的 tag（`v1.2.3-beta.1`、`v1.2.3-rc.1`）會把 Release 發佈為**預發佈版（pre-release）**；不帶後綴的 `v1.2.3` 發佈為正式版。根 `package.json` 寫入同一串值，後綴一併帶上。用戶端只有在目前安裝的是預發佈版本，或使用者在「設定 → 更新」中開啟「檢查 alpha 版本更新」時才會看到預發佈版。
 
@@ -32,6 +32,8 @@ Release 裡的中國國內鏡像連結統一走 EdgeOne 跳轉網域。鏡像目
 ## 網頁版與 GitHub Pages
 
 `pages` 任務把與 `notadown-web.zip` 同源的 `apps/web/dist` 建置部署到 https://notadown.brookzhang.com，只在正式版 tag 執行：預發佈版不會改動線上網站，線上始終等於最近的正式版。
+
+它只依賴上傳 Pages 產物的 `web` 任務，因此 `web` 一完成就與桌面端封裝、Release 建立平行部署，不等待 `publish`。代價是：如果後續桌面建置或發佈失敗，線上網站已經切到新版本。
 
 一次性設定，位置在倉庫的 **Settings**：
 
@@ -74,7 +76,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
 
 鏡像是一個公開的 CNB 倉庫：它的固定標籤 Release（預設 `update`，見 `update.mirrors` 裡 kind 為 `cnb` 的鏡像的 `tag`）裡，每個可更新安裝程式都按 GitHub 上的同名檔案存放（`NotaDown.1.2.3-x64.exe`、`NotaDown.1.2.3-x86_64.AppImage`）。用戶端只憑檔名組出位址；某個版本沒有鏡像時回傳 404，繼續探測下一梯隊。
 
-發佈順序是安裝程式先就位、頻道檔案最後出現：`desktop` 建置完成後先跑 `desktop-mirror-cnb` 上傳並匿名複驗，`publish` 依賴 `desktop-mirror-cnb` 成功才建立 GitHub Release（它附帶的 `latest*.yml` 是用戶端能直連 GitHub 時讀到的更新來源），`metadata` 再重新整理 COS 上的頻道檔案。任何用戶端能看到新版本時，CNB 上都已經有同版本的安裝程式；`desktop-mirror-cnb` 失敗會攔住發佈，修好後在 Actions 裡重新執行失敗的任務即可，不會出現「收到更新但第一梯隊下載不到」的窗口。
+發佈順序是安裝程式先就位、頻道檔案最後出現：`desktop-windows` 與 `desktop-linux` 建置完成後先跑 `desktop-mirror-cnb` 上傳並匿名複驗（不等待 macOS），`publish` 依賴 `desktop-mirror-cnb` 成功才建立 GitHub Release（它附帶的 `latest*.yml` 是用戶端能直連 GitHub 時讀到的更新來源），`metadata` 再重新整理 COS 上的頻道檔案。任何用戶端能看到新版本時，CNB 上都已經有同版本的安裝程式；`desktop-mirror-cnb` 失敗會攔住發佈，修好後在 Actions 裡重新執行失敗的任務即可，不會出現「收到更新但第一梯隊下載不到」的窗口。
 
 一次性設定（cnb.cool 微信掃碼登入）：
 
@@ -85,7 +87,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
    - 權限同時勾 **repo-release 讀寫**與 **repo-code 讀寫**（首次建立 `update` 標籤算程式碼寫入，兩個都需要）
    - 用權杖存取 Git（HTTPS）時，Git Username 填 `cnb`，密碼填權杖
    - 權杖只在建立時顯示一次；只放進 GitHub 倉庫 secret `CNB_TOKEN` 或本機環境變數，不要寫進文件、提交或聊天記錄；懷疑洩露就到同一頁面刪除並重建，再更新 secret
-3. 在 GitHub 倉庫加入 secret `CNB_TOKEN`。之後每次發佈，[release.yml](../.github/workflows/release.yml) 的 `desktop-mirror-cnb` 任務會在 `desktop` 建置完成後、`publish` 建立 Release 之前把安裝程式傳到 CNB。
+3. 在 GitHub 倉庫加入 secret `CNB_TOKEN`。之後每次發佈，[release.yml](../.github/workflows/release.yml) 的 `desktop-mirror-cnb` 任務會在 `desktop-windows` 與 `desktop-linux` 建置完成後、`publish` 建立 Release 之前把安裝程式傳到 CNB。
 
 已經發佈的舊版本（其 tag 的執行裡還沒有 `desktop-mirror-cnb` 任務）可在本機補傳：
 

@@ -5,11 +5,11 @@
 1. 修改仓库根 [package.json](../package.json) 的 `version`。它是唯一被纳入版本管理的版本号：网页构建把它注入 `__APP_VERSION__`，[apps/desktop/scripts/builder.mjs](../apps/desktop/scripts/builder.mjs) 在打包时写入桌面端清单文件，安装包元数据、`app.getVersion()` 与产物文件名都取自这里。各 workspace 包不再自带版本号。
 2. 执行 `pnpm changelog`，由上次发布以来的 conventional commits 生成 `## v1.2.3` 小节并写入 [CHANGELOG.md](../CHANGELOG.md)
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
-4. `git tag v1.2.3` → `git push origin v1.2.3`，触发 [release.yml](../.github/workflows/release.yml)：`validate` 校验 tag 与根版本一致，`web` 与 `desktop` 在三个平台并行构建，`publish` 取 CHANGELOG.md 中对应的 `## v1.2.3` 小节，追加各平台下载链接（国内镜像链接经由 EdgeOne 跳转域名），然后创建 GitHub Release。正式版下 `web` 任务还会上传一份 Pages 产物，Release 创建完成后由 `pages` 任务部署。
+4. `git tag v1.2.3` → `git push origin v1.2.3`，触发 [release.yml](../.github/workflows/release.yml)：`validate` 校验 tag 与根版本一致，`web` 与 `desktop-windows`、`desktop-macos`、`desktop-linux` 三个桌面任务并行构建，`publish` 取 CHANGELOG.md 中对应的 `## v1.2.3` 小节，追加各平台下载链接（国内镜像链接经由 EdgeOne 跳转域名），然后创建 GitHub Release。正式版下 `web` 任务还会上传一份 Pages 产物，`pages` 任务只等 `web` 完成就立即部署，与桌面端打包、Release 创建并行进行。
 5. 打开验证。
 6. 确认 `desktop-mirror-cnb` 任务在 `publish` 之前把安装包镜像到了 CNB 第一梯队更新源。它失败会拦住发布，修好后在 Actions 里重新运行失败的任务即可，见下节。
 7. 确认 `metadata` 任务把频道文件传到了自建更新源（正式版刷新 `latest*.yml`，并把 `alpha*.yml` 指向最新的预发布版；预发布版只刷新 `alpha*.yml`）。该任务失败时在 Actions 里单独重跑它即可，见下节。
-8. 正式版发布后确认 `pages` 任务把网页版部署上线了（预发布版跳过）。该任务失败时同样在 Actions 里单独重跑它，见下节。
+8. 正式版确认 `pages` 任务把网页版部署上线了（它与桌面端打包并行，不等待 Release；预发布版跳过）。该任务失败时同样在 Actions 里单独重跑它，见下节。
 
 版本号带连字符后缀的 tag（`v1.2.3-beta.1`、`v1.2.3-rc.1`）会把 Release 发布为**预发布版（pre-release）**；不带后缀的 `v1.2.3` 发布为正式版。根 `package.json` 写同一串值，后缀一并带上。客户端只有在当前安装的是预发布版本，或用户在“设置 → 更新”中打开“检查 alpha 版本更新”时才会看到预发布版。
 
@@ -32,6 +32,8 @@ Release 里的国内镜像链接统一走 EdgeOne 跳转域名。镜像目标配
 ## 网页版与 GitHub Pages
 
 `pages` 任务把与 `notadown-web.zip` 同源的 `apps/web/dist` 构建部署到 https://notadown.brookzhang.com，只在正式版 tag 运行：预发布版不会改动线上站点，线上始终等于最近的正式版。
+
+它只依赖上传 Pages 产物的 `web` 任务，因此 `web` 一完成就与桌面端打包、Release 创建并行部署，不等待 `publish`。代价是：如果后续桌面构建或发布失败，线上站点已经切到新版本。
 
 一次性配置，位置在仓库的 **Settings**：
 
@@ -74,7 +76,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
 
 镜像是一个公开的 CNB 仓库：它的固定标签 Release（默认 `update`，见 `update.mirrors` 里 kind 为 `cnb` 的镜像的 `tag`）里，每个可更新安装包都按 GitHub 上的同名文件存放（`NotaDown.1.2.3-x64.exe`、`NotaDown.1.2.3-x86_64.AppImage`）。客户端只凭文件名拼出地址；某个版本没有镜像时返回 404，继续探测下一梯队。
 
-发布顺序是安装包先就位、频道文件最后出现：`desktop` 构建完成后先跑 `desktop-mirror-cnb` 上传并匿名复验，`publish` 依赖 `desktop-mirror-cnb` 成功才创建 GitHub Release（它附带的 `latest*.yml` 是客户端能直连 GitHub 时读到的更新来源），`metadata` 再刷新 COS 上的频道文件。任何客户端能看到新版本时，CNB 上都已经有同版本的安装包；`desktop-mirror-cnb` 失败会拦住发布，修好后在 Actions 里重新运行失败的任务即可，不会出现“收到更新但第一梯队下载不到”的窗口。
+发布顺序是安装包先就位、频道文件最后出现：`desktop-windows` 与 `desktop-linux` 构建完成后先跑 `desktop-mirror-cnb` 上传并匿名复验（不等待 macOS），`publish` 依赖 `desktop-mirror-cnb` 成功才创建 GitHub Release（它附带的 `latest*.yml` 是客户端能直连 GitHub 时读到的更新来源），`metadata` 再刷新 COS 上的频道文件。任何客户端能看到新版本时，CNB 上都已经有同版本的安装包；`desktop-mirror-cnb` 失败会拦住发布，修好后在 Actions 里重新运行失败的任务即可，不会出现“收到更新但第一梯队下载不到”的窗口。
 
 一次性配置（cnb.cool 微信扫码登录）：
 
@@ -85,7 +87,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
    - 权限同时勾 **repo-release 读写**与 **repo-code 读写**（首次创建 `update` 标签算代码写入，两个都需要）
    - 用令牌访问 Git（HTTPS）时，Git Username 填 `cnb`，密码填令牌
    - 令牌只在创建时显示一次；只放进 GitHub 仓库 secret `CNB_TOKEN` 或本地环境变量，不要写进文档、提交或聊天记录；怀疑泄露就到同一页面删除并重建，再更新 secret
-3. 在 GitHub 仓库添加 secret `CNB_TOKEN`。之后每次发布，[release.yml](../.github/workflows/release.yml) 的 `desktop-mirror-cnb` 任务会在 `desktop` 构建完成后、`publish` 创建 Release 之前把安装包传到 CNB。
+3. 在 GitHub 仓库添加 secret `CNB_TOKEN`。之后每次发布，[release.yml](../.github/workflows/release.yml) 的 `desktop-mirror-cnb` 任务会在 `desktop-windows` 与 `desktop-linux` 构建完成后、`publish` 创建 Release 之前把安装包传到 CNB。
 
 已经发布的旧版本（其 tag 的运行里还没有 `desktop-mirror-cnb` 任务）可本地补传：
 

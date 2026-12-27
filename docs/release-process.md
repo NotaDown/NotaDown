@@ -5,11 +5,11 @@ English | [简体中文](./release-process.zh-CN.md) | [繁體中文](./release-
 1. Update `version` in the repo root [package.json](../package.json). It is the only tracked version: the web build injects it into `__APP_VERSION__`, and [apps/desktop/scripts/builder.mjs](../apps/desktop/scripts/builder.mjs) writes it into the desktop manifest at packaging time, which is what the installer metadata, `app.getVersion()` and the artifact names use. Workspace packages carry no version of their own.
 2. Run `pnpm changelog` to append the `## v1.2.3` section to [CHANGELOG.md](../CHANGELOG.md), generated from the conventional commits since the last release
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
-4. `git tag v1.2.3` → `git push origin v1.2.3` to trigger [release.yml](../.github/workflows/release.yml): `validate` checks the tag against the root version, `web` and `desktop` build in parallel on three platforms, `publish` takes the matching `## v1.2.3` section from CHANGELOG.md, appends per-platform download links (each with a mirror link on the EdgeOne redirect domain), and opens the GitHub Release. On a stable tag `web` also uploads a Pages artifact, which the `pages` job deploys once the release is out.
+4. `git tag v1.2.3` → `git push origin v1.2.3` to trigger [release.yml](../.github/workflows/release.yml): `validate` checks the tag against the root version, `web` and the three desktop jobs (`desktop-windows`, `desktop-macos`, `desktop-linux`) build in parallel, `publish` takes the matching `## v1.2.3` section from CHANGELOG.md, appends per-platform download links (each with a mirror link on the EdgeOne redirect domain), and opens the GitHub Release. On a stable tag `web` also uploads a Pages artifact, which the `pages` job deploys as soon as `web` finishes, in parallel with desktop packaging and the release.
 5. Open and verify.
 6. Check that the `desktop-mirror-cnb` job mirrored the installers to the first-tier CNB update source before `publish`. It blocks the release when it fails; after fixing it, re-run the failed jobs in Actions, see below.
 7. Check that the `metadata` job uploaded the channel files to the self-hosted source (a stable release refreshes `latest*.yml` and repoints `alpha*.yml` at the newest prerelease; a prerelease refreshes `alpha*.yml` only). If it fails, re-run that job on its own, see below.
-8. For a stable release, check that the `pages` job deployed the web edition (prereleases skip it). If it fails, re-run that job on its own, see below.
+8. For a stable release, check that the `pages` job deployed the web edition (it runs alongside the desktop builds instead of waiting for the release; prereleases skip it). If it fails, re-run that job on its own, see below.
 
 A tag whose version carries a hyphen suffix (`v1.2.3-beta.1`, `v1.2.3-rc.1`) publishes the GitHub Release as a **pre-release**; a plain `v1.2.3` tag publishes it as the stable release. Root `package.json` holds the same string, suffix included. Clients only see prereleases when the installed build is itself a prerelease or the user turns on **Check for alpha updates** under Settings → Updates.
 
@@ -32,6 +32,8 @@ Release assets (version shown as `1.2.3`):
 ## Web edition on GitHub Pages
 
 The `pages` job publishes the same `apps/web/dist` build that ships as `notadown-web.zip` to https://notadown.brookzhang.com. Stable tags only: a pre-release leaves the live site on the previous stable version.
+
+It depends only on `web` (which uploads the Pages artifact), so it deploys in parallel with desktop packaging and the release instead of waiting for `publish`. The trade-off: if a later desktop build or the release fails, the live site has already moved to the new version.
 
 One-time setup, in the repository's **Settings**:
 
@@ -74,7 +76,7 @@ Installer bytes are tried in a fixed order: the direct GitHub download first, th
 
 The mirror is a public CNB repository whose release under a fixed tag (default `update`, see the `tag` of the mirror whose kind is `cnb` in `update.mirrors`) holds every updater installer under the same file name it has on GitHub (`NotaDown.1.2.3-x64.exe`, `NotaDown.1.2.3-x86_64.AppImage`). A client derives the URL from that name alone; a version without a copy there answers 404 and the next tier is tried.
 
-Release order puts bytes before metadata: once `desktop` has built, `desktop-mirror-cnb` uploads and anonymously re-verifies the installers; `publish` needs `desktop-mirror-cnb`, so the GitHub Release (whose `latest*.yml` is what clients read when GitHub is reachable) is created only afterwards; `metadata` refreshes the COS channel files last. By the time any client can see a new version, the same version is already on CNB. A failed `desktop-mirror-cnb` job blocks the release — fix the cause and re-run the failed jobs in Actions — so there is no window where an update is announced but the first-tier mirror cannot serve it.
+Release order puts bytes before metadata: once `desktop-windows` and `desktop-linux` have built, `desktop-mirror-cnb` uploads and anonymously re-verifies the installers (without waiting for macOS); `publish` needs `desktop-mirror-cnb`, so the GitHub Release (whose `latest*.yml` is what clients read when GitHub is reachable) is created only afterwards; `metadata` refreshes the COS channel files last. By the time any client can see a new version, the same version is already on CNB. A failed `desktop-mirror-cnb` job blocks the release — fix the cause and re-run the failed jobs in Actions — so there is no window where an update is announced but the first-tier mirror cannot serve it.
 
 One-time setup on cnb.cool (sign in with WeChat):
 
@@ -85,7 +87,7 @@ One-time setup on cnb.cool (sign in with WeChat):
    - Permissions: tick both **repo-release: read & write** and **repo-code: read & write** (creating the `update` tag counts as a code write, so both are needed)
    - For Git over HTTPS with the token, Git Username is `cnb` and the password is the token
    - The token is shown only once; keep it only in the GitHub repository secret `CNB_TOKEN` or a local environment variable, never in docs, commits or chat. If it leaks, delete and recreate it on the same page, then update the secret
-3. Add the token as the `CNB_TOKEN` repository secret on GitHub. From then on the `desktop-mirror-cnb` job in [release.yml](../.github/workflows/release.yml) mirrors the installers to CNB after `desktop` builds and before `publish` creates the Release.
+3. Add the token as the `CNB_TOKEN` repository secret on GitHub. From then on the `desktop-mirror-cnb` job in [release.yml](../.github/workflows/release.yml) mirrors the installers to CNB after `desktop-windows` and `desktop-linux` build and before `publish` creates the Release.
 
 To backfill a version released before the CNB mirror existed (its tag run has no `desktop-mirror-cnb` job), run the script locally:
 
