@@ -94,7 +94,6 @@ export const zhTW = {
     title: '軟體更新',
     checking: '正在檢查更新…',
     currentVersion: '目前版本',
-    latestVersion: '最新版本',
     latestStableVersion: '最新正式版本',
     latestAlphaVersion: '最新 alpha 版本',
     channelUpToDate: '已是最新',

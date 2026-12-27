@@ -594,25 +594,23 @@ describe('createUpdateService', () => {
     })
   })
 
-  it('keeps the stable update when the self-hosted source has no alpha channel', async () => {
+  it('reports a failing alpha channel instead of checking the stable one', async () => {
     const { updater, service } = setup({}, { metadataBaseUrl: METADATA_BASE })
     stubGithubReachable(false)
-    updater.checkForUpdates
-      .mockRejectedValueOnce(missingChannelError())
-      .mockResolvedValueOnce({ updateInfo: { version: '1.3.0' } })
+    updater.checkForUpdates.mockRejectedValueOnce(missingChannelError())
 
     const state = await service.check(true)
 
     expect(updater.setFeedURL).toHaveBeenNthCalledWith(1, selfHostedFeed('alpha'))
-    expect(updater.setFeedURL).toHaveBeenNthCalledWith(3, selfHostedFeed('latest'))
-    expect(state).toMatchObject({
-      status: 'available',
-      version: '1.3.0',
-      metadataSource: 'self-hosted',
-      metadataUrl: `${METADATA_BASE}/latest.yml`,
-      stableVersion: '1.3.0',
-      prereleaseVersion: null,
+    expect(updater.setFeedURL).toHaveBeenNthCalledWith(2, {
+      provider: 'github',
+      owner: 'NotaDown',
+      repo: 'NotaDown',
     })
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1)
+    expect(state.status).toBe('error')
+    expect(state.error).toContain('GitHub is unreachable')
+    expect(state.error).toContain('alpha.yml')
   })
 
   it('checks the first-party metadata when the GitHub check fails', async () => {

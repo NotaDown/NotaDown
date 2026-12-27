@@ -2,11 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { X } from '@lucide/vue'
-import {
-  isVersionNewer,
-  type UpdateChannel,
-  type UpdateStatus,
-} from '@notadown/shared'
+import { isVersionNewer, type UpdateChannel } from '@notadown/shared'
 import { platform } from '@/platform'
 import { useSettingsStore } from '@/stores/settings'
 import { useUiStore } from '@/stores/ui'
@@ -19,6 +15,11 @@ const update = useUpdateStore()
 
 const isPrereleaseBuild = platform.version.includes('-')
 const checkPrerelease = ref(false)
+const selectedChannel = ref<UpdateChannel>(isPrereleaseBuild ? 'alpha' : 'stable')
+
+// The dialog's opt-in is a per-session override of the setting, and the alpha
+// card only exists while it is on.
+const alphaEnabled = computed(() => isPrereleaseBuild || checkPrerelease.value)
 
 watch(
   () => ui.updateOpen,
@@ -31,28 +32,11 @@ watch(
   { immediate: true },
 )
 
-const switchingChannel = ref(false)
-const settledStatus = ref<UpdateStatus>('idle')
-
-watch(
-  () => update.snapshot?.status,
-  (next) => {
-    if (!next || next === 'checking' || switchingChannel.value) return
-    settledStatus.value = next
-  },
-  { immediate: true },
-)
-
-// While a channel switch is in flight the previous result stays on screen;
-// only the small footer spinner signals the request.
-const status = computed<UpdateStatus>(() =>
-  switchingChannel.value
-    ? settledStatus.value
-    : (update.snapshot?.status ?? 'idle'),
-)
+// Picking a card only decides which release to download: the check runs for
+// every enabled channel, so switching cards never starts a new one.
+const status = computed(() => update.snapshot?.status ?? 'idle')
 const channelBusy = computed(
   () =>
-    switchingChannel.value ||
     status.value === 'checking' ||
     status.value === 'downloading' ||
     status.value === 'cancelling',
@@ -72,10 +56,6 @@ const latestPrereleaseVersion = computed(
   () => update.snapshot?.prereleaseVersion ?? null,
 )
 
-// The alpha card is part of the dialog unless the user turned alpha checks off.
-const alphaEnabled = computed(
-  () => isPrereleaseBuild || settings.settings.checkPrereleaseUpdates,
-)
 const stableLoading = computed(
   () => status.value === 'checking' && latestStableVersion.value === null,
 )
@@ -95,7 +75,6 @@ function channelState(version: string | null): ChannelState {
 const stableState = computed(() => channelState(latestStableVersion.value))
 const alphaState = computed(() => channelState(latestPrereleaseVersion.value))
 
-const selectedChannel = ref<UpdateChannel>(isPrereleaseBuild ? 'alpha' : 'stable')
 const selectedVersion = computed(() =>
   selectedChannel.value === 'stable'
     ? latestStableVersion.value
@@ -104,11 +83,16 @@ const selectedVersion = computed(() =>
 const selectedState = computed(() =>
   selectedChannel.value === 'stable' ? stableState.value : alphaState.value,
 )
+// Release notes belong to the release the last check resolved, which is not
+// necessarily the card the user picked.
+const showsSelectedNotes = computed(
+  () => latestVersion.value !== null && latestVersion.value === selectedVersion.value,
+)
 const canStartSelected = computed(
   () => selectedState.value === 'update' && !channelBusy.value,
 )
 const primaryLabel = computed(() => {
-  if (switchingChannel.value || status.value === 'checking') {
+  if (status.value === 'checking') {
     return t('update.checking')
   }
   if (selectedState.value === 'update' && selectedVersion.value) {
@@ -192,7 +176,9 @@ const message = computed(() => {
     case 'downloaded':
       return update.installBlocked ? t('update.installBlocked') : t('update.downloaded')
     case 'error':
-      return latestVersion.value ? t('update.downloadFailed') : t('update.checkFailed')
+      return update.lastOperation === 'download'
+        ? t('update.downloadFailed')
+        : t('update.checkFailed')
     case 'unsupported':
       return update.snapshot?.reason === 'development'
         ? t('update.development')
@@ -210,18 +196,16 @@ function recheck(): void {
   void update.check(checkPrerelease.value, selectedChannel.value)
 }
 
-async function selectChannel(channel: UpdateChannel): Promise<void> {
-  if (selectedChannel.value === channel || channelBusy.value) return
+function selectChannel(channel: UpdateChannel): void {
+  if (channelBusy.value) return
   selectedChannel.value = channel
-  switchingChannel.value = true
-  try {
-    await update.checkForChannel(channel)
-  } finally {
-    if (update.snapshot && update.snapshot.status !== 'checking') {
-      settledStatus.value = update.snapshot.status
-    }
-    switchingChannel.value = false
-  }
+}
+
+// The alpha card follows the opt-in, so turning it on has to fetch that
+// channel's version right away instead of waiting for the next check.
+function onPrereleaseChange(): void {
+  if (!alphaEnabled.value) selectedChannel.value = 'stable'
+  void update.check(checkPrerelease.value, selectedChannel.value)
 }
 
 function startSelectedUpdate(): void {
@@ -281,9 +265,13 @@ function formatBytes(value: number): string {
                 <strong class="update-versions__value">{{ currentVersion }}</strong>
               </div>
               <template v-if="status !== 'unsupported'">
-                <label
+                <button
+                  type="button"
                   class="update-versions__card update-versions__card--selectable"
                   :class="{ 'update-versions__card--selected': selectedChannel === 'stable' }"
+                  :aria-pressed="selectedChannel === 'stable'"
+                  :disabled="channelBusy"
+                  @click="selectChannel('stable')"
                 >
                   <span class="update-versions__label">
                     {{ t('update.latestStableVersion') }}
@@ -300,20 +288,15 @@ function formatBytes(value: number): string {
                       ({{ stateLabel(stableState) }})
                     </span>
                   </span>
-                  <input
-                    :checked="selectedChannel === 'stable'"
-                    :disabled="channelBusy"
-                    class="update-versions__radio"
-                    type="radio"
-                    name="update-channel"
-                    value="stable"
-                    @change="void selectChannel('stable')"
-                  />
-                </label>
-                <label
+                </button>
+                <button
                   v-if="alphaEnabled"
+                  type="button"
                   class="update-versions__card update-versions__card--selectable"
                   :class="{ 'update-versions__card--selected': selectedChannel === 'alpha' }"
+                  :aria-pressed="selectedChannel === 'alpha'"
+                  :disabled="channelBusy"
+                  @click="selectChannel('alpha')"
                 >
                   <span class="update-versions__label">
                     {{ t('update.latestAlphaVersion') }}
@@ -330,16 +313,7 @@ function formatBytes(value: number): string {
                       ({{ stateLabel(alphaState) }})
                     </span>
                   </span>
-                  <input
-                    :checked="selectedChannel === 'alpha'"
-                    :disabled="channelBusy"
-                    class="update-versions__radio"
-                    type="radio"
-                    name="update-channel"
-                    value="alpha"
-                    @change="void selectChannel('alpha')"
-                  />
-                </label>
+                </button>
               </template>
             </div>
 
@@ -397,7 +371,7 @@ function formatBytes(value: number): string {
               </div>
             </div>
 
-            <section v-if="latestVersion && noteLines.length" class="update-notes">
+            <section v-if="showsSelectedNotes && noteLines.length" class="update-notes">
               <h3>{{ t('update.releaseNotes') }}</h3>
               <div class="update-notes__body">
                 <template v-for="(line, index) in noteLines" :key="index">
@@ -412,7 +386,7 @@ function formatBytes(value: number): string {
               </div>
             </section>
             <p
-              v-else-if="latestVersion && status === 'available'"
+              v-else-if="showsSelectedNotes && status === 'available'"
               class="update-muted"
             >
               {{ t('update.noReleaseNotes') }}
@@ -421,14 +395,12 @@ function formatBytes(value: number): string {
 
           <footer class="nd-dialog-footer">
             <div class="update-footer-status">
-              <span v-if="switchingChannel" class="update-switching" aria-live="polite">
-                <span class="nd-spinner update-switching__spinner" />
-              </span>
               <label v-if="canChoosePrerelease" class="update-prerelease">
                 <input
                   v-model="checkPrerelease"
                   type="checkbox"
                   :disabled="isPrereleaseBuild || status === 'checking'"
+                  @change="onPrereleaseChange"
                 />
                 <span>{{ t('update.checkPrerelease') }}</span>
                 <span class="update-prerelease__once">
@@ -454,7 +426,6 @@ function formatBytes(value: number): string {
                 v-if="!update.installing"
                 type="button"
                 class="nd-btn nd-btn--primary"
-                :disabled="switchingChannel"
                 @click="update.install()"
               >
                 {{ t('update.restartInstall') }}
@@ -467,7 +438,6 @@ function formatBytes(value: number): string {
               <button
                 type="button"
                 class="nd-btn nd-btn--primary"
-                :disabled="switchingChannel"
                 @click="recheck"
               >
                 {{ t('update.retry') }}
@@ -545,18 +515,6 @@ function formatBytes(value: number): string {
   margin-right: auto;
 }
 
-.update-switching {
-  display: inline-flex;
-  align-items: center;
-  color: var(--nd-text-muted);
-}
-
-.update-switching__spinner {
-  width: 13px;
-  height: 13px;
-  border-width: 2px;
-}
-
 .update-prerelease {
   display: inline-flex;
   align-items: center;
@@ -602,21 +560,20 @@ function formatBytes(value: number): string {
 }
 
 .update-versions__card--selectable {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+
+.update-versions__card--selectable:disabled {
+  cursor: default;
+  opacity: 0.65;
 }
 
 .update-versions__card--selected {
   border-color: var(--nd-accent);
-}
-
-.update-versions__radio {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--nd-accent);
 }
 
 .update-versions__label {

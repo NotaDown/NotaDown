@@ -11,6 +11,8 @@ import {
   type UpdateUnsupportedReason,
 } from '@notadown/shared'
 
+// A whole mirror group is probed concurrently within this budget; candidates
+// that do not answer in time are skipped for the rest of the download.
 const MIRROR_GROUP_PROBE_TIMEOUT_MS = 3000
 
 // electron-updater has no short request timeout, so a blocked github.com makes
@@ -22,6 +24,8 @@ const GITHUB_PROBE_TIMEOUT_MS = 4000
 // keeps that file in step with project.config.json.
 const GITHUB_FEED = { provider: 'github', ...PROJECT_REPOSITORY } as const
 
+// electron-builder names the channel files after the channel, so the stable
+// channel is `latest` here while the UI and the IPC API call it `stable`.
 export type MetadataChannel = 'latest' | 'alpha'
 
 export type UpdateFeedOptions =
@@ -355,7 +359,9 @@ export function createUpdateService(
     cancelled: boolean
   } | null = null
 
-  function resolveMirrorTarget(): { url: string; size: number | null } | null {
+  // The installer electron-updater would fetch from GitHub. Mirrors only prefix
+  // this URL, so it is both the direct download target and the mirror target.
+  function resolveInstallerTarget(): { url: string; size: number | null } | null {
     const extension = assetExtension(runtime.platform)
     const update = updater.updateInfoAndProvider
     if (!extension || !update) return null
@@ -498,6 +504,7 @@ export function createUpdateService(
     patch({ status: 'not-available', version: info?.version ?? null })
   }
 
+  // Reads exactly one channel file; the caller decides which channel it wants.
   async function checkFirstPartyMetadata(
     channel: MetadataChannel,
   ): Promise<UpdateCheckResultLike | null> {
@@ -511,23 +518,6 @@ export function createUpdateService(
       // setFeedURL has no "restore packaged config" form, hence the explicit options.
       updater.setFeedURL(GITHUB_FEED)
     }
-  }
-
-  // The generic provider has no prerelease fallback of its own, so a bucket
-  // published before the alpha channel existed would fail outright instead of
-  // offering the stable update it does have.
-  async function checkSelfHosted(
-    wantsPrerelease: boolean,
-  ): Promise<{ result: UpdateCheckResultLike | null; channel: MetadataChannel }> {
-    if (wantsPrerelease) {
-      try {
-        return { result: await checkFirstPartyMetadata('alpha'), channel: 'alpha' }
-      } catch {
-        // Same fallback as GitHubProvider: keep the stable update reachable
-        // when the alpha channel cannot be read.
-      }
-    }
-    return { result: await checkFirstPartyMetadata('latest'), channel: 'latest' }
   }
 
   async function check(
@@ -593,19 +583,19 @@ export function createUpdateService(
 
     fallbackActive = canCheckMetadata
     deferredError = null
+    // `latest` and `alpha` are independent channels: the check reads the one it
+    // was asked for and never substitutes the other channel's release.
+    const metadataChannel: MetadataChannel = wantsPrerelease ? 'alpha' : 'latest'
     let metadataSource: UpdateMetadataSource = 'github'
-    let metadataChannel: MetadataChannel = 'latest'
     try {
       let result: UpdateCheckResultLike | null
       if (canCheckMetadata && !(await githubAnswers(githubProbeUrl))) {
         metadataSource = 'self-hosted'
         try {
-          const selfHosted = await checkSelfHosted(wantsPrerelease)
-          result = selfHosted.result
-          metadataChannel = selfHosted.channel
+          result = await checkFirstPartyMetadata(metadataChannel)
         } catch (metadataError) {
           throw new Error(
-            `GitHub is unreachable and the fallback update channel also failed: ${errorMessage(metadataError)}`,
+            `GitHub is unreachable and the self-hosted ${metadataChannel} channel also failed: ${errorMessage(metadataError)}`,
           )
         }
       } else {
@@ -616,9 +606,7 @@ export function createUpdateService(
           patch({ status: 'checking', error: null })
           metadataSource = 'self-hosted'
           try {
-            const selfHosted = await checkSelfHosted(wantsPrerelease)
-            result = selfHosted.result
-            metadataChannel = selfHosted.channel
+            result = await checkFirstPartyMetadata(metadataChannel)
           } catch {
             // The GitHub failure is the reason the user cannot update; the
             // metadata one is only a consequence of it.
@@ -631,7 +619,7 @@ export function createUpdateService(
         metadataSource,
         metadataUrl:
           metadataSource === 'self-hosted' ? metadataChannelUrl(metadataChannel) : null,
-        downloadUrl: state.status === 'available' ? resolveMirrorTarget()?.url ?? null : null,
+        downloadUrl: state.status === 'available' ? resolveInstallerTarget()?.url ?? null : null,
       })
     } catch (error) {
       if (state.status !== 'error') {
@@ -695,7 +683,7 @@ export function createUpdateService(
       cancelled: false,
     }
     activeDownload = operation
-    const resolved = resolveMirrorTarget()
+    const resolved = resolveInstallerTarget()
     patch({
       status: 'downloading',
       progress: 0,

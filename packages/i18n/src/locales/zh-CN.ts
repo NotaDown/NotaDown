@@ -94,7 +94,6 @@ export const zhCN = {
     title: '软件更新',
     checking: '正在检查更新…',
     currentVersion: '当前版本',
-    latestVersion: '最新版本',
     latestStableVersion: '最新正式版本',
     latestAlphaVersion: '最新 alpha 版本',
     channelUpToDate: '已是最新',

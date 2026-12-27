@@ -25,14 +25,21 @@ export const useUpdateStore = defineStore('update', () => {
   const installing = ref(false)
   const installBlocked = ref(false)
   const noticeVisible = ref(false)
+  // A failed check and a failed download share the `error` status, and the
+  // snapshot carries no stage. Record which call produced the latest status so
+  // the dialog can name the right failure instead of guessing from the version.
+  const lastOperation = ref<'check' | 'download'>('check')
 
-  let unsubscribe: (() => void) | null = null
+  let subscribed = false
   let autoInstall = false
   let preparingChannel = false
 
+  // The store lives for the whole session, so the subscription is made once and
+  // kept for the lifetime of the window.
   function subscribe(): void {
-    if (unsubscribe) return
-    unsubscribe = platform.onUpdateEvent((next) => {
+    if (subscribed) return
+    subscribed = true
+    platform.onUpdateEvent((next) => {
       snapshot.value = next
       if (
         next.status === 'error' ||
@@ -62,6 +69,7 @@ export const useUpdateStore = defineStore('update', () => {
     noticeVisible.value = false
     ui.updateOpen = true
     installBlocked.value = false
+    lastOperation.value = 'check'
     try {
       snapshot.value = await platform.checkForUpdate(allowPrerelease, channel, force)
     } catch (error) {
@@ -69,15 +77,10 @@ export const useUpdateStore = defineStore('update', () => {
     }
   }
 
-  async function checkForChannel(channel: UpdateChannel): Promise<void> {
-    // Keep the alpha opt-in as-is: the channel only decides which build is
-    // selected, not whether the dialog can show both channels.
-    await check(settings.settings.checkPrereleaseUpdates, channel, true)
-  }
-
   async function checkSilently(): Promise<void> {
     if (platform.kind !== 'desktop') return
     subscribe()
+    lastOperation.value = 'check'
     try {
       const result = await platform.checkForUpdate(
         settings.settings.checkPrereleaseUpdates,
@@ -139,6 +142,7 @@ export const useUpdateStore = defineStore('update', () => {
     }
     autoInstall = true
     installBlocked.value = false
+    lastOperation.value = 'download'
     try {
       await platform.downloadUpdate(settings.settings.updateDownloadSource)
     } catch {
@@ -187,18 +191,13 @@ export const useUpdateStore = defineStore('update', () => {
     void platform.openExternal(url).catch(() => undefined)
   }
 
-  function dispose(): void {
-    unsubscribe?.()
-    unsubscribe = null
-  }
-
   return {
     snapshot,
     installing,
     installBlocked,
     noticeVisible,
+    lastOperation,
     check,
-    checkForChannel,
     checkSilently,
     download,
     cancel,
@@ -207,6 +206,5 @@ export const useUpdateStore = defineStore('update', () => {
     dismissNotice,
     skipVersion,
     openReleases,
-    dispose,
   }
 })

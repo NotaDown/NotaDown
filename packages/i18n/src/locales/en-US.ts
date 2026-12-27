@@ -94,7 +94,6 @@ export const enUS = {
     title: 'Software updates',
     checking: 'Checking for updates…',
     currentVersion: 'Current version',
-    latestVersion: 'Latest version',
     latestStableVersion: 'Latest stable version',
     latestAlphaVersion: 'Latest alpha version',
     channelUpToDate: 'Up to date',
