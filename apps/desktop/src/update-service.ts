@@ -183,7 +183,11 @@ async function fetchReleaseChannels(): Promise<ReleaseChannels> {
 
 async function fetchChannelVersion(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, {
+    // The self-hosted bucket sits behind a CDN that keeps serving the previous
+    // channel file until its cache expires; a per-check timestamp bypasses it.
+    const target = new URL(url)
+    target.searchParams.set('t', Date.now().toString())
+    const response = await fetch(target, {
       signal: AbortSignal.timeout(GITHUB_PROBE_TIMEOUT_MS),
     })
     if (!response.ok) return null

@@ -419,15 +419,16 @@ describe('createUpdateService', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
-        const url = String(input)
-        if (url === GITHUB_LATEST_RELEASE_URL || url.endsWith('/releases.atom')) {
+        const raw = String(input)
+        if (raw === GITHUB_LATEST_RELEASE_URL || raw.endsWith('/releases.atom')) {
           if (offline) {
             throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
           }
           return new Response(releaseFeed(['v0.4.0-alpha.7', 'v0.3.0']), { status: 200 })
         }
-        if (url === `${METADATA_BASE}/latest.yml`) return new Response('version: 0.3.0')
-        if (url === `${METADATA_BASE}/alpha.yml`) {
+        const url = new URL(raw)
+        if (url.pathname === '/latest.yml') return new Response('version: 0.3.0')
+        if (url.pathname === '/alpha.yml') {
           return new Response(`version: ${offline ? '0.4.0-alpha.8' : '0.4.0-alpha.7'}`)
         }
         return new Response('{}', { status: 200 })
@@ -629,12 +630,13 @@ describe('createUpdateService', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
-        const url = String(input)
-        if (url === GITHUB_LATEST_RELEASE_URL || url.endsWith('/releases.atom')) {
+        const raw = String(input)
+        if (raw === GITHUB_LATEST_RELEASE_URL || raw.endsWith('/releases.atom')) {
           throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
         }
-        if (url === `${METADATA_BASE}/latest.yml`) return new Response('version: 0.3.0')
-        if (url === `${METADATA_BASE}/alpha.yml`) {
+        const url = new URL(raw)
+        if (url.pathname === '/latest.yml') return new Response('version: 0.3.0')
+        if (url.pathname === '/alpha.yml') {
           return new Response('version: 0.3.0-alpha.5')
         }
         return new Response('{}', { status: 200 })
