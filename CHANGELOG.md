@@ -2,6 +2,68 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0
+
+### 🚀 Features
+
+- **update:** Show stable and alpha versions in the update dialog (9dd6c2c)
+- **settings:** Add mirror-only update download source (0a17348)
+- **release:** Publish alpha channel files to the self-hosted update source (65700a5)
+- **release:** Route mirror download links through an EdgeOne redirect (859dbe9)
+- Allow cancelling update downloads (d997e33)
+- **i18n:** Add Traditional Chinese support (984ce39)
+- **update:** Let users choose between stable and alpha versions (b9a7287)
+- **update:** Copy download URL to clipboard on click (3e2baba)
+- **update:** Probe mirrors in ordered groups with a shorter timeout (fd8f0b5)
+- **update:** Mock update checks in dev and rebuild the channel cards (58c5c7b)
+- **update:** Prefer a CNB release mirror over GitHub proxies (7ec3fc9)
+- **update:** Show a copy tooltip on the download link (9acb1b2)
+- **release:** Keep only the latest stable and alpha installers on CNB (a3959a8)
+- **theme:** Add sakura, forest, twilight and amber presets (c4477af)
+
+### 🩹 Bug Fixes
+
+- **update:** Check the alpha channel when using self-hosted metadata (9abd623)
+- Speed up launch when opening md files via double-click (2788785)
+- **release:** Switch GitHub mirror to v4 proxy endpoint (5fa90ce)
+- **i18n:** Add missing Traditional Chinese update cancel strings (ffa3f22)
+- **tabs:** Keep the double-clicked file's tab active after session restore (e717559)
+- **release:** Stream CNB uploads past fetch's 300s timeout (5e11016)
+- **update:** Prefer the freshly checked channel version over cached feed values (b2fc807)
+
+### ♻️ Refactoring
+
+- Centralize project repository and update source configuration (003cead)
+- **release:** Deduplicate download link URL construction (34ca79f)
+- **update:** Check alpha and latest independently and drop channel radios (c545ccf)
+
+### 📖 Documentation
+
+- **infra:** Make the EdgeOne redirect page English-first (caf130b)
+- Align update channel and release note wording (d414de5)
+- **release:** Explain why the CNB mirror job skips macOS (9b97324)
+
+### 🏡 Chores
+
+- **deps:** Bump pnpm to 12.23.0 (a4a4f45)
+- **deps:** Refresh the lockfile (0247cbf)
+- **i18n:** Drop unused translation keys (97d4c03)
+- **dev:** Add cross-platform mock-update scripts (1599807)
+- **build:** Restore desktop manifest after version injection (d350da9)
+- Update pnpm to 12.31.0 (f59da06)
+
+### 🎨 Styles
+
+- **i18n:** Collapse wrapped string literals in zh-TW locale (2890c7c)
+- **update:** Put the channel state on its own line (5de2998)
+- **update:** Put source and download address on separate lines (eafcab3)
+- **statusbar:** Drop the platform label (cf55282)
+
+### 🤖 CI
+
+- **release:** Split desktop packaging per platform and parallelize pages (f038387)
+
+
 ## v0.4.0-rc.1
 
 ### 🚀 Features
