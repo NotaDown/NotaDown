@@ -1,4 +1,6 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { createReadStream, readFileSync, readdirSync, statSync } from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -51,6 +53,18 @@ if (!token) {
   console.error('CNB_TOKEN is not set. Create a token at https://cnb.cool/profile/token/create and export it first.')
   process.exit(1)
 }
+
+function formatError(error) {
+  return (error?.message ?? String(error)).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+}
+
+// Surface any top-level failure as an Actions annotation too, so the reason is
+// visible on the run page without opening the raw step log.
+process.on('unhandledRejection', (error) => {
+  console.log(`::error::${formatError(error)}`)
+  console.error(error)
+  process.exit(1)
+})
 
 // Only the platforms electron-updater can install in place take part in the
 // mirror; dmg, deb, blockmaps and the web zip stay on GitHub.
@@ -177,7 +191,58 @@ async function ensureRelease() {
   })
 }
 
-async function uploadAsset(releaseId, file) {
+// Streams the file with node:https instead of fetch: Node's built-in fetch
+// (undici) aborts after 300 seconds waiting for response headers, and pushing a
+// 100+ MB installer from a CI runner to CNB can take longer than that.
+function putFile(uploadUrl, file, redirectsLeft = 3) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(uploadUrl)
+    const transport = target.protocol === 'http:' ? http : https
+    const request = transport.request(
+      target,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': file.size,
+        },
+      },
+      (response) => {
+        const status = response.statusCode ?? 0
+        const location = response.headers.location
+        const chunks = []
+        response.on('data', (chunk) => {
+          if (chunks.length < 4) chunks.push(chunk)
+        })
+        response.on('error', reject)
+        response.on('end', () => {
+          if (status >= 300 && status < 400 && location && redirectsLeft > 0) {
+            resolve(putFile(new URL(location, target).toString(), file, redirectsLeft - 1))
+            return
+          }
+          const body = Buffer.concat(chunks).toString('utf8')
+          if (status >= 200 && status < 300) {
+            resolve()
+            return
+          }
+          reject(new Error(`Uploading ${file.name} answered HTTP ${status}: ${body.slice(0, 300)}`))
+        })
+      },
+    )
+    // No overall upload deadline; abort only when the socket stalls for 30 min.
+    request.setTimeout(30 * 60 * 1000, () => {
+      request.destroy(new Error(`Uploading ${file.name} stalled for 30 minutes.`))
+    })
+    request.on('error', reject)
+    const stream = createReadStream(file.filePath)
+    stream.on('error', (error) => {
+      request.destroy(error)
+    })
+    stream.pipe(request)
+  })
+}
+
+async function uploadAssetOnce(releaseId, file) {
   // ttl 0 keeps the asset permanently; without it the upload is time-limited.
   const target = await api(`/${repoPath}/-/releases/${releaseId}/asset-upload-url`, {
     method: 'POST',
@@ -187,16 +252,7 @@ async function uploadAsset(releaseId, file) {
     throw new Error(`CNB returned no upload URL for ${file.name}.`)
   }
   // The pre-signed upload URL carries temporary credentials: never log it.
-  const bytes = readFileSync(file.filePath)
-  const put = await fetch(target.upload_url, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: bytes,
-  })
-  if (!put.ok) {
-    throw new Error(`Uploading ${file.name} answered HTTP ${put.status}: ${(await put.text()).slice(0, 300)}`)
-  }
-  await put.body?.cancel().catch(() => undefined)
+  await putFile(target.upload_url, file)
 
   const confirmUrl = new URL(target.verify_url, API_ORIGIN)
   confirmUrl.searchParams.set('ttl', '0')
@@ -210,6 +266,15 @@ async function uploadAsset(releaseId, file) {
     )
   }
   await confirmation.body?.cancel().catch(() => undefined)
+}
+
+async function uploadAsset(releaseId, file) {
+  try {
+    await uploadAssetOnce(releaseId, file)
+  } catch (firstError) {
+    console.log(`- ${file.name}: upload failed (${formatError(firstError)}), retrying once...`)
+    await uploadAssetOnce(releaseId, file)
+  }
 }
 
 // Same request the desktop client probes with before downloading, so a release
