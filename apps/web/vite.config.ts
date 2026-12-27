@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import { contentSecurityPolicy } from './scripts/content-security-policy'
 
 const rootPackage = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -9,7 +10,7 @@ const rootPackage = JSON.parse(
 
 export default defineConfig({
   base: './',
-  plugins: [vue()],
+  plugins: [vue(), contentSecurityPolicy()],
   define: {
     __APP_VERSION__: JSON.stringify(rootPackage.version),
   },
