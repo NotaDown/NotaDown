@@ -2,6 +2,21 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.6
+
+### ♻️ Refactoring
+
+- **update:** Check alpha and latest independently and drop channel radios (c545ccf)
+
+### 📖 Documentation
+
+- Align update channel and release note wording (d414de5)
+
+### 🏡 Chores
+
+- **build:** Restore desktop manifest after version injection (d350da9)
+
+
 ## v0.4.0-alpha.5
 
 ### 🩹 Bug Fixes
