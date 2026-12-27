@@ -7,7 +7,7 @@ English | [简体中文](./release-process.zh-CN.md) | [繁體中文](./release-
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
 4. `git tag v1.2.3` → `git push origin v1.2.3` to trigger [release.yml](../.github/workflows/release.yml): `validate` checks the tag against the root version, `web` and `desktop` build in parallel on three platforms, `publish` takes the matching `## v1.2.3` section from CHANGELOG.md, appends per-platform download links (each with a mirror link on the EdgeOne redirect domain), and opens the GitHub Release. On a stable tag `web` also uploads a Pages artifact, which the `pages` job deploys once the release is out.
 5. Open and verify.
-6. Check that the `metadata` job uploaded the channel files to the self-hosted source (a stable release refreshes `latest*.yml`, a prerelease refreshes `alpha*.yml`). If it fails, re-run that job on its own, see below.
+6. Check that the `metadata` job uploaded the channel files to the self-hosted source (a stable release refreshes `latest*.yml` and repoints `alpha*.yml` at the newest prerelease; a prerelease refreshes `alpha*.yml` only). If it fails, re-run that job on its own, see below.
 7. For a stable release, check that the `pages` job deployed the web edition (prereleases skip it). If it fails, re-run that job on its own, see below.
 
 A tag whose version carries a hyphen suffix (`v1.2.3-beta.1`, `v1.2.3-rc.1`) publishes the GitHub Release as a **pre-release**; a plain `v1.2.3` tag publishes it as the stable release. Root `package.json` holds the same string, suffix included. Clients only see prereleases when the installed build is itself a prerelease or the user turns on **Check for alpha updates** under Settings → Updates.
@@ -61,7 +61,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
 
 Upload whichever files the script generated; it skips the alpha files when no prerelease exists.
 
-- The app requests `<base>/latest.yml` (Windows) and `<base>/latest-linux.yml` (Linux AppImage); a check with alpha updates enabled requests `<base>/alpha.yml` or `<base>/alpha-linux.yml` and falls back to the stable file when that channel is missing
+- The app requests `<base>/latest.yml` (Windows) and `<base>/latest-linux.yml` (Linux AppImage); a check with alpha updates enabled requests `<base>/alpha.yml` or `<base>/alpha-linux.yml` instead. The two channels are read independently, so a missing alpha file fails that check rather than substituting the stable release
 - The checksum comes from the self-hosted source; installer bytes still come from GitHub first, then from the probed proxy mirrors
 - `latest*.yml` only ever comes from a stable release, so stable clients never jump to a prerelease; `alpha*.yml` is read only when alpha checks are enabled
 - Prerelease builds are served by the self-hosted source too: `alpha*.yml` always points at the newest prerelease release

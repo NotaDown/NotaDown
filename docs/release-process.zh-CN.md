@@ -7,7 +7,7 @@
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
 4. `git tag v1.2.3` → `git push origin v1.2.3`，触发 [release.yml](../.github/workflows/release.yml)：`validate` 校验 tag 与根版本一致，`web` 与 `desktop` 在三个平台并行构建，`publish` 取 CHANGELOG.md 中对应的 `## v1.2.3` 小节，追加各平台下载链接（国内镜像链接经由 EdgeOne 跳转域名），然后创建 GitHub Release。正式版下 `web` 任务还会上传一份 Pages 产物，Release 创建完成后由 `pages` 任务部署。
 5. 打开验证。
-6. 确认 `metadata` 任务把频道文件传到了自建更新源（正式版刷新 `latest*.yml`，预发布版刷新 `alpha*.yml`）。该任务失败时在 Actions 里单独重跑它即可，见下节。
+6. 确认 `metadata` 任务把频道文件传到了自建更新源（正式版刷新 `latest*.yml`，并把 `alpha*.yml` 指向最新的预发布版；预发布版只刷新 `alpha*.yml`）。该任务失败时在 Actions 里单独重跑它即可，见下节。
 7. 正式版发布后确认 `pages` 任务把网页版部署上线了（预发布版跳过）。该任务失败时同样在 Actions 里单独重跑它，见下节。
 
 版本号带连字符后缀的 tag（`v1.2.3-beta.1`、`v1.2.3-rc.1`）会把 Release 发布为**预发布版（pre-release）**；不带后缀的 `v1.2.3` 发布为正式版。根 `package.json` 写同一串值，后缀一并带上。客户端只有在当前安装的是预发布版本，或用户在“设置 → 更新”中打开“检查 alpha 版本更新”时才会看到预发布版。
@@ -61,7 +61,7 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
 
 按脚本实际生成的文件上传；没有预发布版时不会生成 alpha 文件。
 
-- 应用请求 `<base>/latest.yml`（Windows）与 `<base>/latest-linux.yml`（Linux AppImage）；开启 alpha 更新检查时请求 `<base>/alpha.yml` 或 `<base>/alpha-linux.yml`，该频道文件不存在时退回正式版文件
+- 应用请求 `<base>/latest.yml`（Windows）与 `<base>/latest-linux.yml`（Linux AppImage）；开启 alpha 更新检查时改请求 `<base>/alpha.yml` 或 `<base>/alpha-linux.yml`。两个频道各自独立，alpha 文件缺失只会让这次检查失败，不会用正式版的包代替
 - 校验值来自自建源，安装包字节仍先走 GitHub，失败时依次探测代理镜像
 - `latest*.yml` 只来自正式版，稳定版客户端不会跳到预发布版；`alpha*.yml` 只在开启 alpha 检查时读取
 - 预发布版同样由自建源提供：`alpha*.yml` 始终指向最新的预发布 Release
