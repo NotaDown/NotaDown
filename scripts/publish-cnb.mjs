@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url'
 // public and only ever holds release assets under one fixed tag, named exactly
 // like the GitHub asset so the client can derive the CNB URL from the GitHub
 // one. Channel files (latest*.yml) stay on GitHub and COS: the client keeps
-// verifying installers against the sha512 those files carry.
+// verifying installers against the sha512 those files carry. Once the current
+// installers are uploaded and verified, older installers are pruned so the
+// fixed-tag release keeps only the newest stable and the newest alpha build.
 //
 // Usage: node scripts/publish-cnb.mjs [--dir apps/desktop/release] [--branch main]
 // Requires CNB_TOKEN (a CNB access token scoped to the mirror repository with
@@ -56,6 +58,76 @@ function isUpdaterInstaller(name) {
   return /^NotaDown\..+-x64\.exe$/.test(name) || /^NotaDown\..+\.AppImage$/.test(name)
 }
 
+// Installer assets carry their full version in the file name
+// (`NotaDown.<version>-x64.exe`, `NotaDown.<version>-x86_64.AppImage`), so the
+// mirror can tell which release, and which channel, each asset belongs to.
+const INSTALLER_ASSET = /^NotaDown\.(.+)-(?:x64\.exe|x86_64\.AppImage)$/
+
+function installerInfo(name) {
+  const match = INSTALLER_ASSET.exec(name)
+  if (!match) return null
+  const version = match[1]
+  return { version, channel: version.includes('-') ? 'alpha' : 'stable' }
+}
+
+function compareVersions(a, b) {
+  const parse = (value) => {
+    const withoutBuild = value.split('+')[0]
+    const dash = withoutBuild.indexOf('-')
+    const core = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash)
+    const prerelease = dash === -1 ? null : withoutBuild.slice(dash + 1)
+    return {
+      core: core.split('.').map((part) => Number(part) || 0),
+      prerelease: prerelease ? prerelease.split('.') : null,
+    }
+  }
+  const left = parse(a)
+  const right = parse(b)
+  for (let index = 0; index < Math.max(left.core.length, right.core.length); index += 1) {
+    const delta = (left.core[index] ?? 0) - (right.core[index] ?? 0)
+    if (delta !== 0) return Math.sign(delta)
+  }
+  if (!left.prerelease || !right.prerelease) {
+    if (left.prerelease === right.prerelease) return 0
+    return left.prerelease ? -1 : 1
+  }
+  for (let index = 0; index < Math.max(left.prerelease.length, right.prerelease.length); index += 1) {
+    const leftId = left.prerelease[index]
+    const rightId = right.prerelease[index]
+    if (leftId === undefined) return -1
+    if (rightId === undefined) return 1
+    const leftNumeric = /^\d+$/.test(leftId)
+    const rightNumeric = /^\d+$/.test(rightId)
+    if (leftNumeric && rightNumeric) {
+      const delta = Number(leftId) - Number(rightId)
+      if (delta !== 0) return Math.sign(delta)
+    } else if (leftNumeric !== rightNumeric) {
+      return leftNumeric ? -1 : 1
+    } else if (leftId !== rightId) {
+      return leftId < rightId ? -1 : 1
+    }
+  }
+  return 0
+}
+
+// The mirror keeps only the newest stable release and the newest alpha release
+// (plus whatever this run just uploaded, so a backfill never removes its own
+// files). Older installer assets are deleted after the new ones are verified.
+function staleAssets(assets, releasedVersions) {
+  const installers = assets
+    .map((asset) => ({ asset, info: installerInfo(asset.name) }))
+    .filter((entry) => entry.info)
+  const latestByChannel = new Map()
+  for (const { info } of installers) {
+    const current = latestByChannel.get(info.channel)
+    if (!current || compareVersions(info.version, current) > 0) {
+      latestByChannel.set(info.channel, info.version)
+    }
+  }
+  const keep = new Set([...latestByChannel.values(), ...releasedVersions])
+  return installers.filter(({ info }) => !keep.has(info.version)).map(({ asset }) => asset)
+}
+
 function publicAssetUrl(name) {
   return `${CNB_ORIGIN}/${repoPath}/-/releases/download/${encodeURIComponent(fixedTag)}/${encodeURIComponent(name)}`
 }
@@ -78,7 +150,12 @@ async function api(pathname, { method = 'GET', body, allowNotFound = false } = {
   if (!response.ok) {
     throw new Error(`${method} ${pathname} answered HTTP ${response.status}: ${text.slice(0, 500)}`)
   }
-  return text ? JSON.parse(text) : null
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
 }
 
 async function ensureRelease() {
@@ -159,6 +236,31 @@ async function verifyPublicDownload(file) {
   }
 }
 
+// After uploading and verifying this release, drop older installers so the
+// fixed-tag release keeps only the newest stable and the newest alpha build.
+// Cleanup is housekeeping: a failed delete becomes an Actions warning and
+// never blocks a release whose own installers are already in place.
+async function pruneStaleAssets(releaseId, releasedVersions) {
+  const latest = await api(`/${repoPath}/-/releases/tags/${encodeURIComponent(fixedTag)}`)
+  const stale = staleAssets(latest?.assets ?? [], releasedVersions)
+  if (stale.length === 0) {
+    console.log('CNB mirror keeps one release per channel; nothing to prune.')
+    return
+  }
+  for (const asset of stale) {
+    try {
+      await api(
+        `/${repoPath}/-/releases/${encodeURIComponent(releaseId)}/assets/${encodeURIComponent(asset.id)}`,
+        { method: 'DELETE' },
+      )
+      console.log(`- pruned ${asset.name}`)
+    } catch (error) {
+      const message = error.message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+      console.log(`::warning::Could not prune old CNB asset ${asset.name}: ${message}`)
+    }
+  }
+}
+
 const files = readdirSync(assetDir)
   .filter(isUpdaterInstaller)
   .map((name) => {
@@ -197,6 +299,16 @@ for (const file of files) {
     process.exit(1)
   }
   console.log(`  verified anonymously: ${publicAssetUrl(file.name)}`)
+}
+
+const releasedVersions = new Set(
+  files.map((file) => installerInfo(file.name)?.version).filter(Boolean),
+)
+try {
+  await pruneStaleAssets(release.id, releasedVersions)
+} catch (error) {
+  const message = error.message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+  console.log(`::warning::Could not prune old CNB assets: ${message}`)
 }
 
 console.log('\nCNB mirror is up to date.')

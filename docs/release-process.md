@@ -96,10 +96,10 @@ export CNB_TOKEN='<token>'
 pnpm publish:cnb -- --dir apps/desktop/release
 ```
 
-The script finds or creates the fixed-tag release (target branch `main`, override with `--branch`), uploads each installer as a permanent asset (`ttl: 0`), skips assets that already exist with the same size and replaces one whose size changed, then probes every asset anonymously with `Range: bytes=0-0`, exactly like the desktop client. Temporary upload URLs are never logged.
+The script finds or creates the fixed-tag release (target branch `main`, override with `--branch`), uploads each installer as a permanent asset (`ttl: 0`), skips assets that already exist with the same size and replaces one whose size changed, then probes every asset anonymously with `Range: bytes=0-0`, exactly like the desktop client; once everything passes it prunes older installers, keeping only the newest stable and newest alpha builds (plus whatever this run uploaded). Temporary upload URLs are never logged.
 
 - Only the Windows exe and the Linux AppImage are uploaded; dmg, deb, blockmaps and the web zip stay on GitHub
-- Assets are kept permanently and count towards the 100 GiB object-storage free tier; keep only the latest two or three versions per mirror repository and delete older assets from the CNB release page or with `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
+- Each run prunes older installer assets after the new installers are uploaded and anonymously verified: only the newest stable and newest alpha builds stay (a failed delete becomes an Actions warning and never blocks the release; non-installer assets are left alone). Assets are kept permanently and count towards the 100 GiB object-storage free tier; to clean up manually use the CNB release page or `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
 - A version released before the CNB mirror simply has no asset there; clients fall through to the proxy tiers, so no backfill is required
 - Check before relying on it: `curl -sS -L -r 0-0 -D - -o /dev/null "https://cnb.cool/<org>/<repo>/-/releases/download/update/NotaDown.1.2.3-x64.exe" | grep -i -E '^HTTP|content-range'` should end in `206 Partial Content` with a `Content-Range` total equal to the installer size
 

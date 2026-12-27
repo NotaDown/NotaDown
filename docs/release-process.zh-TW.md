@@ -96,10 +96,10 @@ export CNB_TOKEN='<權杖>'
 pnpm publish:cnb -- --dir apps/desktop/release
 ```
 
-指令碼會尋找或建立固定標籤的 Release（目標分支預設 `main`，可用 `--branch` 覆寫），逐一上傳安裝程式並設為永久保留（`ttl: 0`），同名同大小略過、大小變化覆寫，最後不帶權杖按用戶端同樣的 `Range: bytes=0-0` 探測每個附件。臨時上傳位址不會列印到日誌。
+指令碼會尋找或建立固定標籤的 Release（目標分支預設 `main`，可用 `--branch` 覆寫），逐一上傳安裝程式並設為永久保留（`ttl: 0`），同名同大小略過、大小變化覆寫，再不帶權杖按用戶端同樣的 `Range: bytes=0-0` 探測每個附件；全部通過後清理舊附件，只保留最新的正式版與最新的 alpha 版（以及本次補傳的版本）。臨時上傳位址不會列印到日誌。
 
 - 只上傳 Windows exe 與 Linux AppImage；dmg、deb、blockmap 與網頁套件仍在 GitHub
-- 附件永久保留，計入物件儲存 100 GiB 免費額度；建議每個鏡像倉庫只留最近兩三個版本，舊附件在 CNB Release 頁面刪除，或呼叫 `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
+- 每次發佈都會在上傳並匿名複驗新安裝程式後自動清理舊附件：只保留最新正式版和最新 alpha 版的安裝程式，其他舊版本刪除（刪除失敗只輸出 Actions warning，不會攔住發佈；非安裝程式附件不碰）。附件永久保留，計入物件儲存 100 GiB 免費額度；需要手動清理時可在 CNB Release 頁面刪除，或呼叫 `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
 - 早於 CNB 鏡像的版本在 CNB 上沒有附件，用戶端會直接落到後續代理梯隊，無需補傳
 - 上線前自測：`curl -sS -L -r 0-0 -D - -o /dev/null "https://cnb.cool/<組織>/<倉庫>/-/releases/download/update/NotaDown.1.2.3-x64.exe" | grep -i -E '^HTTP|content-range'` 應以 `206 Partial Content` 結束，`Content-Range` 的總位元組數等於安裝程式大小
 

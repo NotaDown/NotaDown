@@ -96,10 +96,10 @@ export CNB_TOKEN='<令牌>'
 pnpm publish:cnb -- --dir apps/desktop/release
 ```
 
-脚本会查找或创建固定标签的 Release（目标分支默认 `main`，可用 `--branch` 覆盖），逐个上传安装包并设为永久保留（`ttl: 0`），同名同大小跳过、大小变化覆盖，最后不带令牌按客户端同样的 `Range: bytes=0-0` 探测每个附件。临时上传地址不会打印到日志。
+脚本会查找或创建固定标签的 Release（目标分支默认 `main`，可用 `--branch` 覆盖），逐个上传安装包并设为永久保留（`ttl: 0`），同名同大小跳过、大小变化覆盖，再不带令牌按客户端同样的 `Range: bytes=0-0` 探测每个附件；全部通过后清理旧附件，只保留最新的正式版与最新的 alpha 版（以及本次补传的版本）。临时上传地址不会打印到日志。
 
 - 只上传 Windows exe 与 Linux AppImage；dmg、deb、blockmap 与网页包仍在 GitHub
-- 附件永久保留，计入对象存储 100 GiB 免费额度；建议每个镜像仓库只留最近两三个版本，旧附件在 CNB Release 页面删除，或调用 `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
+- 每次发布都会在上传并匿名复验新安装包后自动清理旧附件：只保留最新的正式版和最新 alpha 版的安装包，其它旧版本删除（删除失败只输出 Actions warning，不会拦住发布；非安装包附件不碰）。附件永久保留，计入对象存储 100 GiB 免费额度；需要手动清理时可在 CNB Release 页面删除，或调用 `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
 - 早于 CNB 镜像的版本在 CNB 上没有附件，客户端会直接落到后续代理梯队，无需回填
 - 上线前自测：`curl -sS -L -r 0-0 -D - -o /dev/null "https://cnb.cool/<组织>/<仓库>/-/releases/download/update/NotaDown.1.2.3-x64.exe" | grep -i -E '^HTTP|content-range'` 应以 `206 Partial Content` 结束，`Content-Range` 的总字节数等于安装包大小
 
