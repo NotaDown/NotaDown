@@ -2,6 +2,13 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.9
+
+### 🩹 Bug Fixes
+
+- **update:** Prefer the freshly checked channel version over cached feed values (b2fc807)
+
+
 ## v0.4.0-alpha.8
 
 ### 🚀 Features
