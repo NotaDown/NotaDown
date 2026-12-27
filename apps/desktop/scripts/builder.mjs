@@ -29,9 +29,12 @@ if (start === -1) {
 }
 
 // electron-builder refuses to package when package.json has no version, so the
-// root version is injected here right before packaging; the committed file omits it.
+// root version is injected right before packaging and the committed manifest is
+// restored afterwards. The file staying version-free is what lets
+// resolveCurrentVersion() fall back to the root package.json in development.
 const pkgPath = path.join(appDir, 'package.json')
-const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+const committedManifest = readFileSync(pkgPath, 'utf8')
+const pkg = JSON.parse(committedManifest)
 const ordered = {}
 for (const [key, value] of Object.entries(pkg)) {
   ordered[key] = value
@@ -41,8 +44,16 @@ if (!('version' in ordered)) ordered.version = rootPackage.version
 writeFileSync(pkgPath, `${JSON.stringify(ordered, null, 2)}\n`)
 
 const cli = path.join(appDir, 'node_modules', 'electron-builder', 'cli.js')
-const result = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], {
-  cwd: appDir,
-  stdio: 'inherit',
-})
-process.exit(result.status ?? 1)
+let status = 1
+try {
+  const result = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], {
+    cwd: appDir,
+    stdio: 'inherit',
+  })
+  status = result.status ?? 1
+} finally {
+  // electron-builder has read the manifest by now, so packaging can finish with
+  // a working tree that still matches the repository.
+  writeFileSync(pkgPath, committedManifest)
+}
+process.exit(status)
