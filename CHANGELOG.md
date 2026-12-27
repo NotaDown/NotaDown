@@ -2,6 +2,26 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.8
+
+### 🚀 Features
+
+- **update:** Show a copy tooltip on the download link (9acb1b2)
+- **release:** Keep only the latest stable and alpha installers on CNB (a3959a8)
+
+### 📖 Documentation
+
+- **release:** Explain why the CNB mirror job skips macOS (9b97324)
+
+### 🎨 Styles
+
+- **update:** Put the channel state on its own line (5de2998)
+
+### 🤖 CI
+
+- **release:** Split desktop packaging per platform and parallelize pages (f038387)
+
+
 ## v0.4.0-alpha.7
 
 ### 🚀 Features
