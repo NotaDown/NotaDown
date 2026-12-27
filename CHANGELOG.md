@@ -2,6 +2,13 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-alpha.7
+
+### 🚀 Features
+
+- **update:** Prefer a CNB release mirror over GitHub proxies (7ec3fc9)
+
+
 ## v0.4.0-alpha.6
 
 ### ♻️ Refactoring
