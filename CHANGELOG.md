@@ -2,6 +2,22 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.4.0-rc.1
+
+### 🚀 Features
+
+- **theme:** Add sakura, forest, twilight and amber presets (c4477af)
+
+### 🏡 Chores
+
+- Update pnpm to 12.31.0 (f59da06)
+
+### 🎨 Styles
+
+- **update:** Put source and download address on separate lines (eafcab3)
+- **statusbar:** Drop the platform label (cf55282)
+
+
 ## v0.4.0-alpha.9
 
 ### 🩹 Bug Fixes
