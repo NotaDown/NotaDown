@@ -2,6 +2,17 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.5.0-alpha.1
+
+### 🚀 Features
+
+- **settings:** Add developer mode showing an Open Devtools menu item (6ef91da)
+
+### 🏡 Chores
+
+- **deps:** Refresh the lockfile (c3b70bf)
+
+
 ## v0.4.0
 
 ### 🚀 Features
