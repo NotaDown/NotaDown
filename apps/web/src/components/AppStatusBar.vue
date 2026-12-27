@@ -11,7 +11,6 @@ import {
 } from '@lucide/vue'
 import { countWords } from '@notadown/shared'
 import { formatNumber } from '@notadown/i18n'
-import { platform } from '@/platform'
 import { useSettingsStore } from '@/stores/settings'
 import { useTabsStore } from '@/stores/tabs'
 
@@ -144,10 +143,6 @@ function toggleTypewriterMode(): void {
       >
         <AlignVerticalJustifyCenter :size="13" />
       </button>
-
-      <span class="status-bar__platform">
-        {{ platform.kind === 'desktop' ? t('status.desktop') : t('status.web') }}
-      </span>
     </div>
   </footer>
 </template>
@@ -244,15 +239,9 @@ function toggleTypewriterMode(): void {
   color: var(--nd-accent);
 }
 
-.status-bar__platform {
-  padding: 0 5px 0 8px;
-  opacity: 0.75;
-}
-
 @media (max-width: 720px) {
   .status-bar__counts,
-  .status-bar__toggle,
-  .status-bar__platform {
+  .status-bar__toggle {
     display: none;
   }
 
