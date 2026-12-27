@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GITHUB_LATEST_RELEASE_URL,
   GITHUB_REPO_URL,
-  UPDATE_MIRROR_GROUPS,
+  UPDATE_MIRROR_TIERS,
   UPDATE_MIRRORS,
+  cnbReleaseAssetUrl,
   githubReleaseDownloadUrl,
   githubReleaseTagUrl,
+  type UpdateMirrorTier,
   type UpdateSnapshot,
 } from '@notadown/shared'
 import {
@@ -23,11 +25,25 @@ const GITHUB_HOST = new URL(GITHUB_REPO_URL).host
 const MIRROR_PRIMARY = UPDATE_MIRRORS[0]
 const MIRROR_SECONDARY = UPDATE_MIRRORS[1]
 const MIRROR_HOSTS = UPDATE_MIRRORS.map((mirror) => new URL(mirror).host)
-const FIRST_GROUP_HOSTS = UPDATE_MIRROR_GROUPS[0].map(
-  (mirror) => new URL(mirror).host,
+const CNB_MIRROR = UPDATE_MIRROR_TIERS.flat().find(
+  (mirror) => mirror.kind === 'cnb',
+)
+if (!CNB_MIRROR || CNB_MIRROR.kind !== 'cnb') {
+  throw new Error('project.config.json needs a CNB mirror')
+}
+const FIRST_PROXY_TIER = UPDATE_MIRROR_TIERS.find(
+  (tier) =>
+    tier.length > 0 && tier.every((mirror) => mirror.kind === 'github-proxy'),
+)
+if (!FIRST_PROXY_TIER) {
+  throw new Error('project.config.json needs a GitHub proxy tier')
+}
+const FIRST_PROXY_HOSTS = FIRST_PROXY_TIER.flatMap((mirror) =>
+  mirror.kind === 'github-proxy' ? [new URL(mirror.base).host] : [],
 )
 const INSTALLER_ASSET = 'NotaDown.1.3.0-x64.exe'
 const GITHUB_INSTALLER_URL = githubReleaseDownloadUrl('v1.3.0', INSTALLER_ASSET)
+const CNB_INSTALLER_URL = cnbReleaseAssetUrl(CNB_MIRROR, INSTALLER_ASSET)
 const MIRRORED_INSTALLER_URL = `${MIRROR_PRIMARY}/${GITHUB_INSTALLER_URL}`
 const METADATA_BASE = 'https://updates.example.test'
 
@@ -102,7 +118,7 @@ function setup(
   overrides: Partial<UpdateRuntime> = {},
   options: {
     metadataBaseUrl?: string
-    mirrorGroups?: readonly (readonly string[])[]
+    mirrorTiers?: readonly UpdateMirrorTier[]
   } = {},
 ) {
   const updater = new FakeUpdater()
@@ -874,9 +890,11 @@ describe('createUpdateService', () => {
 
     expect(mirroredUrl).toBe(MIRRORED_INSTALLER_URL)
     expect(updater.downloadUpdate).toHaveBeenCalledTimes(2)
-    expect(fetchMock).toHaveBeenCalledTimes(UPDATE_MIRROR_GROUPS[0].length)
-    for (const [input] of fetchMock.mock.calls) {
-      expect(FIRST_GROUP_HOSTS).toContain(new URL(String(input)).host)
+    expect(fetchMock).toHaveBeenCalledTimes(1 + FIRST_PROXY_TIER.length)
+    const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(requestedUrls[0]).toBe(CNB_INSTALLER_URL)
+    for (const [input] of fetchMock.mock.calls.slice(1)) {
+      expect(FIRST_PROXY_HOSTS).toContain(new URL(String(input)).host)
     }
     expect(updater.disableDifferentialDownload).toBe(false)
     expect(service.getState()).toMatchObject({
@@ -886,13 +904,148 @@ describe('createUpdateService', () => {
     })
   })
 
-  it('moves to the next mirror group only after the whole first group fails', async () => {
+  it('downloads from the CNB release mirror before any GitHub proxy', async () => {
+    const { updater, service } = setup()
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input) === CNB_INSTALLER_URL) return mirrorProbeResponse()
+      return new Response('forbidden', { status: 403 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(urls).toEqual([CNB_INSTALLER_URL])
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe(CNB_INSTALLER_URL)
+    expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toEqual({
+      Range: 'bytes=0-0',
+    })
+    expect(updater.disableDifferentialDownload).toBe(false)
+    expect(service.getState()).toMatchObject({
+      status: 'downloading',
+      error: null,
+      downloadUrl: CNB_INSTALLER_URL,
+    })
+  })
+
+  it('falls through to the GitHub proxies when the CNB mirror has no copy', async () => {
+    const { updater, service } = setup()
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).startsWith('https://cnb.cool/')) {
+        return new Response('{"error":"not found"}', {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (String(input).startsWith(`${MIRROR_PRIMARY}/`)) {
+        return mirrorProbeResponse()
+      }
+      return new Response('forbidden', { status: 403 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(urls).toEqual([MIRRORED_INSTALLER_URL])
+    expect(fetchMock.mock.calls[0][0]).toBe(CNB_INSTALLER_URL)
+    expect(service.getState().downloadUrl).toBe(MIRRORED_INSTALLER_URL)
+  })
+
+  it('moves from a failing CNB tier to the next GitHub proxy tier', async () => {
     const { updater, service } = setup(
       {},
       {
-        mirrorGroups: [
-          ['https://first-group.test'],
-          ['https://second-group.test'],
+        mirrorTiers: [
+          [{ kind: 'cnb', repo: 'org/releases', tag: 'update' }],
+          [{ kind: 'github-proxy', base: 'https://second-group.test' }],
+        ],
+      },
+    )
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).startsWith('https://cnb.cool/')) {
+        return new Response('forbidden', { status: 403 })
+      }
+      return mirrorProbeResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://cnb.cool/org/releases/-/releases/download/update/NotaDown.1.3.0-x64.exe',
+    )
+    expect(urls).toEqual([mirrorDownloadUrl('https://second-group.test')])
+  })
+
+  it('races mirrors of different kinds inside one tier', async () => {
+    const { updater, service } = setup(
+      {},
+      {
+        mirrorTiers: [
+          [
+            { kind: 'cnb', repo: 'org/releases', tag: 'update' },
+            { kind: 'github-proxy', base: 'https://proxy.test' },
+          ],
+        ],
+      },
+    )
+    updater.emit('update-available', { version: '1.3.0' })
+    provideUpdateFiles(updater)
+
+    const urls: string[] = []
+    updater.downloadUpdate.mockImplementation(async () => {
+      const update = updater.updateInfoAndProvider!
+      urls.push(update.provider.resolveFiles(update.info)[0].url.href)
+    })
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).startsWith('https://cnb.cool/')) {
+        return new Response('{"error":"not found"}', { status: 404 })
+      }
+      return mirrorProbeResponse()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await service.download('mirror')
+
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      'https://cnb.cool/org/releases/-/releases/download/update/NotaDown.1.3.0-x64.exe',
+      mirrorDownloadUrl('https://proxy.test'),
+    ])
+    expect(urls).toEqual([mirrorDownloadUrl('https://proxy.test')])
+  })
+
+  it('moves to the next proxy tier only after the whole first tier fails', async () => {
+    const { updater, service } = setup(
+      {},
+      {
+        mirrorTiers: [
+          [{ kind: 'github-proxy', base: 'https://first-group.test' }],
+          [{ kind: 'github-proxy', base: 'https://second-group.test' }],
         ],
       },
     )
@@ -922,13 +1075,13 @@ describe('createUpdateService', () => {
     ).toBe(true)
   })
 
-  it('does not probe later groups when the first group succeeds', async () => {
+  it('does not probe later tiers when the first tier succeeds', async () => {
     const { updater, service } = setup(
       {},
       {
-        mirrorGroups: [
-          ['https://first-group.test'],
-          ['https://second-group.test'],
+        mirrorTiers: [
+          [{ kind: 'github-proxy', base: 'https://first-group.test' }],
+          [{ kind: 'github-proxy', base: 'https://second-group.test' }],
         ],
       },
     )
@@ -958,13 +1111,13 @@ describe('createUpdateService', () => {
     ).toBe(true)
   })
 
-  it('retries the same mirror when it appears in a later group', async () => {
+  it('retries the same mirror when it appears in a later tier', async () => {
     const { updater, service } = setup(
       {},
       {
-        mirrorGroups: [
-          ['https://shared-group.test'],
-          ['https://shared-group.test'],
+        mirrorTiers: [
+          [{ kind: 'github-proxy', base: 'https://shared-group.test' }],
+          [{ kind: 'github-proxy', base: 'https://shared-group.test' }],
         ],
       },
     )

@@ -21,6 +21,7 @@
     "test": "pnpm -r --if-present test",
     "changelog": "node scripts/changelog.mjs",
     "update-metadata": "node scripts/update-metadata.mjs",
+    "publish:cnb": "node scripts/publish-cnb.mjs",
     "screenshot:readme": "node examples/readme-screenshot/capture.mjs",
     "update-package-manager": "pnpm self-update"
   },

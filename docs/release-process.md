@@ -7,8 +7,9 @@ English | [简体中文](./release-process.zh-CN.md) | [繁體中文](./release-
 3. `git add package.json CHANGELOG.md` → `git commit -m "chore: release v1.2.3"` → `git push`
 4. `git tag v1.2.3` → `git push origin v1.2.3` to trigger [release.yml](../.github/workflows/release.yml): `validate` checks the tag against the root version, `web` and `desktop` build in parallel on three platforms, `publish` takes the matching `## v1.2.3` section from CHANGELOG.md, appends per-platform download links (each with a mirror link on the EdgeOne redirect domain), and opens the GitHub Release. On a stable tag `web` also uploads a Pages artifact, which the `pages` job deploys once the release is out.
 5. Open and verify.
-6. Check that the `metadata` job uploaded the channel files to the self-hosted source (a stable release refreshes `latest*.yml` and repoints `alpha*.yml` at the newest prerelease; a prerelease refreshes `alpha*.yml` only). If it fails, re-run that job on its own, see below.
-7. For a stable release, check that the `pages` job deployed the web edition (prereleases skip it). If it fails, re-run that job on its own, see below.
+6. Check that the `desktop-mirror-cnb` job mirrored the installers to the first-tier CNB update source before `publish`. It blocks the release when it fails; after fixing it, re-run the failed jobs in Actions, see below.
+7. Check that the `metadata` job uploaded the channel files to the self-hosted source (a stable release refreshes `latest*.yml` and repoints `alpha*.yml` at the newest prerelease; a prerelease refreshes `alpha*.yml` only). If it fails, re-run that job on its own, see below.
+8. For a stable release, check that the `pages` job deployed the web edition (prereleases skip it). If it fails, re-run that job on its own, see below.
 
 A tag whose version carries a hyphen suffix (`v1.2.3-beta.1`, `v1.2.3-rc.1`) publishes the GitHub Release as a **pre-release**; a plain `v1.2.3` tag publishes it as the stable release. Root `package.json` holds the same string, suffix included. Clients only see prereleases when the installed build is itself a prerelease or the user turns on **Check for alpha updates** under Settings → Updates.
 
@@ -62,10 +63,43 @@ coscli cp update-metadata/alpha-linux.yml cos://notadown-1302260381/updater/alph
 Upload whichever files the script generated; it skips the alpha files when no prerelease exists.
 
 - The app requests `<base>/latest.yml` (Windows) and `<base>/latest-linux.yml` (Linux AppImage); a check with alpha updates enabled requests `<base>/alpha.yml` or `<base>/alpha-linux.yml` instead. The two channels are read independently, so a missing alpha file fails that check rather than substituting the stable release
-- The checksum comes from the self-hosted source; installer bytes still come from GitHub first, then from the probed proxy mirrors
+- The checksum comes from the self-hosted source; installer bytes try the direct GitHub download first and then probe the mirror tiers in order: tier 1 is the CNB release mirror, the tiers after it are GitHub proxy mirrors (configured under `update.mirrors` in [project.config.json](../project.config.json))
 - `latest*.yml` only ever comes from a stable release, so stable clients never jump to a prerelease; `alpha*.yml` is read only when alpha checks are enabled
 - Prerelease builds are served by the self-hosted source too: `alpha*.yml` always points at the newest prerelease release
 - Clients request the channel files with `?noCache=<random>`, so keep the CDN's default query-in-cache-key behaviour; if query filtering is enabled, give `/updater/*` a very short TTL or it will keep serving the previous channel files
+
+## CNB update mirror (first tier)
+
+Installer bytes are tried in a fixed order: the direct GitHub download first, then the mirror tiers listed under `update.mirrors` in [project.config.json](../project.config.json). Tier 1 is a CNB release mirror; the GitHub proxy tiers after it are the previous fallback path. Channel files stay on GitHub and the self-hosted source, so the sha512 a client verifies still comes from there — CNB only serves installer bytes.
+
+The mirror is a public CNB repository whose release under a fixed tag (default `update`, see the `tag` of the mirror whose kind is `cnb` in `update.mirrors`) holds every updater installer under the same file name it has on GitHub (`NotaDown.1.2.3-x64.exe`, `NotaDown.1.2.3-x86_64.AppImage`). A client derives the URL from that name alone; a version without a copy there answers 404 and the next tier is tried.
+
+Release order puts bytes before metadata: once `desktop` has built, `desktop-mirror-cnb` uploads and anonymously re-verifies the installers; `publish` needs `desktop-mirror-cnb`, so the GitHub Release (whose `latest*.yml` is what clients read when GitHub is reachable) is created only afterwards; `metadata` refreshes the COS channel files last. By the time any client can see a new version, the same version is already on CNB. A failed `desktop-mirror-cnb` job blocks the release — fix the cause and re-run the failed jobs in Actions — so there is no window where an update is announced but the first-tier mirror cannot serve it.
+
+One-time setup on cnb.cool (sign in with WeChat):
+
+1. Create an organisation, then a **public** repository that only holds release assets, e.g. `<org>/notadown-releases`, and add a README so the default branch exists. Put its `org/repo` into the `repo` of the mirror whose kind is `cnb` in [project.config.json](../project.config.json).
+2. Personal settings → Access tokens → Create (<https://cnb.cool/profile/token/create>; the domain is `cnb.cool`):
+   - Keep the name `notadown-releases-repo-access-token`
+   - Scope: "specified repository → `notadown-releases`"
+   - Permissions: tick both **repo-release: read & write** and **repo-code: read & write** (creating the `update` tag counts as a code write, so both are needed)
+   - For Git over HTTPS with the token, Git Username is `cnb` and the password is the token
+   - The token is shown only once; keep it only in the GitHub repository secret `CNB_TOKEN` or a local environment variable, never in docs, commits or chat. If it leaks, delete and recreate it on the same page, then update the secret
+3. Add the token as the `CNB_TOKEN` repository secret on GitHub. From then on the `desktop-mirror-cnb` job in [release.yml](../.github/workflows/release.yml) mirrors the installers to CNB after `desktop` builds and before `publish` creates the Release.
+
+To backfill a version released before the CNB mirror existed (its tag run has no `desktop-mirror-cnb` job), run the script locally:
+
+```bash
+export CNB_TOKEN='<token>'
+pnpm publish:cnb -- --dir apps/desktop/release
+```
+
+The script finds or creates the fixed-tag release (target branch `main`, override with `--branch`), uploads each installer as a permanent asset (`ttl: 0`), skips assets that already exist with the same size and replaces one whose size changed, then probes every asset anonymously with `Range: bytes=0-0`, exactly like the desktop client. Temporary upload URLs are never logged.
+
+- Only the Windows exe and the Linux AppImage are uploaded; dmg, deb, blockmaps and the web zip stay on GitHub
+- Assets are kept permanently and count towards the 100 GiB object-storage free tier; keep only the latest two or three versions per mirror repository and delete older assets from the CNB release page or with `DELETE /{repo}/-/releases/{release_id}/assets/{asset_id}`
+- A version released before the CNB mirror simply has no asset there; clients fall through to the proxy tiers, so no backfill is required
+- Check before relying on it: `curl -sS -L -r 0-0 -D - -o /dev/null "https://cnb.cool/<org>/<repo>/-/releases/download/update/NotaDown.1.2.3-x64.exe" | grep -i -E '^HTTP|content-range'` should end in `206 Partial Content` with a `Content-Range` total equal to the installer size
 
 ## Notes
 

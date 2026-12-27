@@ -8,19 +8,26 @@
   },
   "update": {
     "metadataBaseUrl": "https://notadown-dl.brookzhang.com/updater",
-    "mirrors__comment": "Mirrors are tried group by group: mirrors within a group are probed concurrently and the first usable one wins; a group is skipped only after every mirror in it fails. Each group gets a 3-second probe timeout.",
+    "mirrors__comment": "Outer array = tiers, tried strictly in order. Inner array = mirrors of one tier, probed concurrently regardless of kind; the first usable one wins and order inside a tier does not express preference. Every mirror is an object with a kind: \"cnb\" takes repo + tag (a public release repository whose fixed tag holds each updater installer under the same file name it has on GitHub), \"github-proxy\" takes base (a path-prefix proxy, <base>/https://github.com/...). Each tier gets a 3-second probe timeout.",
     "mirrors": [
       [
-        "https://gh-proxy.com",
-        "https://v4.gh-proxy.org",
-        "https://v6.gh-proxy.org",
-        "https://cdn.gh-proxy.org/",
-        "https://axisnow.gh-proxy.org/"
+        {
+          "kind": "cnb",
+          "repo": "abrooka/notadown-releases",
+          "tag": "update"
+        }
       ],
       [
-        "https://ghproxy.net",
-        "https://ghproxy.homeboyc.cn",
-        "https://github.akams.cn"
+        { "kind": "github-proxy", "base": "https://gh-proxy.com" },
+        { "kind": "github-proxy", "base": "https://v4.gh-proxy.org" },
+        { "kind": "github-proxy", "base": "https://v6.gh-proxy.org" },
+        { "kind": "github-proxy", "base": "https://cdn.gh-proxy.org/" },
+        { "kind": "github-proxy", "base": "https://axisnow.gh-proxy.org/" }
+      ],
+      [
+        { "kind": "github-proxy", "base": "https://ghproxy.net" },
+        { "kind": "github-proxy", "base": "https://ghproxy.homeboyc.cn" },
+        { "kind": "github-proxy", "base": "https://github.akams.cn" }
       ]
     ]
   }

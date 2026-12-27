@@ -3,17 +3,20 @@ import {
   GITHUB_RELEASES_FEED_URL,
   GITHUB_RELEASES_URL,
   PROJECT_REPOSITORY,
-  UPDATE_MIRROR_GROUPS,
+  UPDATE_MIRROR_TIERS,
+  cnbReleaseAssetUrl,
   type UpdateChannel,
   type UpdateDownloadSource,
   type UpdateMetadataSource,
+  type UpdateMirror,
+  type UpdateMirrorTier,
   type UpdateSnapshot,
   type UpdateUnsupportedReason,
 } from '@notadown/shared'
 
-// A whole mirror group is probed concurrently within this budget; candidates
+// A whole mirror tier is probed concurrently within this budget; candidates
 // that do not answer in time are skipped for the rest of the download.
-const MIRROR_GROUP_PROBE_TIMEOUT_MS = 3000
+const MIRROR_TIER_PROBE_TIMEOUT_MS = 3000
 
 // electron-updater has no short request timeout, so a blocked github.com makes
 // its own check hang for a minute or more before failing. The channel is probed
@@ -118,7 +121,7 @@ export interface UpdateService {
 export interface UpdateServiceOptions {
   metadataBaseUrl?: string | null
   createCancellationToken: () => UpdateCancellationToken
-  mirrorGroups?: readonly (readonly string[])[]
+  mirrorTiers?: readonly UpdateMirrorTier[]
   // Dev-only seams used by the mock updater; packaged builds leave them unset.
   forceSupported?: boolean
   fetchChannels?: () => Promise<ReleaseChannels>
@@ -230,17 +233,42 @@ function isAcceptableProbe(response: Response, expectedSize: number | null): boo
   return true
 }
 
-function mirrorUrl(mirror: string, assetUrl: string): string {
-  return `${mirror.replace(/\/+$/, '')}/${assetUrl}`
+// A mirror candidate turns the GitHub asset URL electron-updater resolved into
+// the URL that serves the same bytes. GitHub proxies only prefix that URL; the
+// CNB release mirror swaps in the fixed-tag URL of the same file name. `key`
+// identifies the candidate across the download attempts of one tier.
+interface MirrorCandidate {
+  key: string
+  urlFor(assetUrl: string): string
+}
+
+function fileNameFromUrl(assetUrl: string): string {
+  const pathname = new URL(assetUrl).pathname
+  return decodeURIComponent(pathname.slice(pathname.lastIndexOf('/') + 1))
+}
+
+function mirrorCandidate(mirror: UpdateMirror): MirrorCandidate {
+  if (mirror.kind === 'cnb') {
+    return {
+      key: `cnb:${mirror.repo}#${mirror.tag}`,
+      urlFor: (assetUrl) =>
+        cnbReleaseAssetUrl(mirror, fileNameFromUrl(assetUrl)),
+    }
+  }
+  const prefix = mirror.base.replace(/\/+$/, '')
+  return {
+    key: `github-proxy:${prefix}`,
+    urlFor: (assetUrl) => `${prefix}/${assetUrl}`,
+  }
 }
 
 async function probeMirror(
-  mirror: string,
+  mirror: MirrorCandidate,
   assetUrl: string,
   expectedSize: number | null,
   signal: AbortSignal,
 ): Promise<boolean> {
-  const response = await fetch(mirrorUrl(mirror, assetUrl), {
+  const response = await fetch(mirror.urlFor(assetUrl), {
     headers: { Range: 'bytes=0-0' },
     redirect: 'follow',
     signal,
@@ -253,12 +281,12 @@ async function probeMirror(
 }
 
 function raceMirrors(
-  candidates: readonly string[],
+  candidates: readonly MirrorCandidate[],
   assetUrl: string,
   expectedSize: number | null,
   signal: AbortSignal,
   timeoutMs: number,
-): Promise<string | null> {
+): Promise<MirrorCandidate | null> {
   if (candidates.length === 0 || signal.aborted) return Promise.resolve(null)
 
   return new Promise((resolve) => {
@@ -271,7 +299,7 @@ function raceMirrors(
       finish(null)
     }
 
-    function finish(mirror: string | null): void {
+    function finish(mirror: MirrorCandidate | null): void {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -302,7 +330,7 @@ export function createUpdateService(
   options: UpdateServiceOptions,
 ): UpdateService {
   const unsupportedReason = options.forceSupported ? null : getUnsupportedReason(runtime)
-  const mirrorGroups = options.mirrorGroups ?? UPDATE_MIRROR_GROUPS
+  const mirrorTiers = options.mirrorTiers ?? UPDATE_MIRROR_TIERS
   const metadataBaseUrl =
     options.metadataBaseUrl?.trim().replace(/\/+$/, '') || null
   const canCheckMetadata = Boolean(metadataBaseUrl && updater.setFeedURL)
@@ -380,7 +408,7 @@ export function createUpdateService(
     }
   }
 
-  function applyMirror(mirror: string): (() => void) | null {
+  function applyMirror(mirror: MirrorCandidate): (() => void) | null {
     const update = updater.updateInfoAndProvider
     if (!update) return null
     const provider = update.provider
@@ -389,12 +417,12 @@ export function createUpdateService(
       original.call(provider, info).map((file) => {
         const resolved: ResolvedUpdateFileLike = {
           ...file,
-          url: new URL(mirrorUrl(mirror, file.url.href)),
+          url: new URL(mirror.urlFor(file.url.href)),
         }
         if (file.packageInfo) {
           resolved.packageInfo = {
             ...file.packageInfo,
-            path: mirrorUrl(mirror, file.packageInfo.path),
+            path: mirror.urlFor(file.packageInfo.path),
           }
         }
         return resolved
@@ -405,7 +433,7 @@ export function createUpdateService(
   }
 
   async function downloadFromMirror(
-    mirror: string,
+    mirror: MirrorCandidate,
     token: UpdateCancellationToken,
   ): Promise<void> {
     const restore = applyMirror(mirror)
@@ -721,8 +749,9 @@ export function createUpdateService(
 
       if (!target) throw lastError
 
-      for (const group of mirrorGroups) {
-        const failedInGroup = new Set<string>()
+      for (const tier of mirrorTiers) {
+        const failedInTier = new Set<string>()
+        const candidates = tier.map(mirrorCandidate)
 
         while (true) {
           patch({
@@ -733,16 +762,16 @@ export function createUpdateService(
             bytesPerSecond: null,
           })
           const mirror = await raceMirrors(
-            group.filter((candidate) => !failedInGroup.has(candidate)),
+            candidates.filter((candidate) => !failedInTier.has(candidate.key)),
             target.url,
             target.size,
             operation.mirrorAbort.signal,
-            MIRROR_GROUP_PROBE_TIMEOUT_MS,
+            MIRROR_TIER_PROBE_TIMEOUT_MS,
           )
           if (!mirror) break
 
-          failedInGroup.add(mirror)
-          patch({ downloadUrl: mirrorUrl(mirror, target.url) })
+          failedInTier.add(mirror.key)
+          patch({ downloadUrl: mirror.urlFor(target.url) })
           try {
             await downloadFromMirror(mirror, operation.token)
             return

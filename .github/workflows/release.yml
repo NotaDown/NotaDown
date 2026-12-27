@@ -117,12 +117,56 @@ jobs:
             apps/desktop/release/latest*.yml
           if-no-files-found: error
 
+  # Mirrors the desktop updater installers (Windows exe, Linux AppImage) to the
+  # public CNB release repository clients probe before any GitHub proxy. Needs the
+  # repository secret CNB_TOKEN and the repository/tag from project.config.json
+  # (update.mirrors, the mirror whose kind is "cnb"). Runs after desktop and before
+  # publish, so installers are downloadable from CNB before any channel file
+  # (the GitHub Release's latest*.yml or the COS copy) points at the version.
+  # A failure blocks publish on purpose; re-run failed jobs after fixing it.
+  # See docs/release-process.md.
+  desktop-mirror-cnb:
+    name: Mirror desktop installers to CNB
+    needs: desktop
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    # Only read access: this job never writes to the repository or to a
+    # release, and the CNB credential lives in this job alone. actions: read is
+    # what download-artifact uses to list the run's artifacts.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Only the two platforms that take part in the updater mirror, not the
+      # whole artifact set the release publishes.
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows
+          path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-linux
+          path: artifacts
+
+      - name: Publish installers to the CNB mirror
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: node scripts/publish-cnb.mjs --dir artifacts
+
   publish:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/')
     needs:
       - web
       - desktop
+      - desktop-mirror-cnb
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
