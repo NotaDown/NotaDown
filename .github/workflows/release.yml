@@ -237,10 +237,28 @@ jobs:
             echo "No \`${GITHUB_REF_NAME}\` entry in CHANGELOG.md yet." > release-body.md
           fi
 
+      # Only the build artifacts belong in the release: the pages job uploads
+      # its own github-pages artifact in the same run, so pulling every artifact
+      # would also attach that archive to the GitHub Release.
       - uses: actions/download-artifact@v8
         with:
+          name: web
           path: artifacts
-          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows
+          path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-macos
+          path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-linux
+          path: artifacts
 
       - name: Write download links
         run: |
