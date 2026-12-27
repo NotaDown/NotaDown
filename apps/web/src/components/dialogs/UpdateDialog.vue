@@ -344,10 +344,11 @@ function formatBytes(value: number): string {
               {{ update.snapshot.error }}
             </p>
 
-            <p v-if="sourceLabel" class="update-source">
-              <span>{{ t('update.metadataSource', { source: sourceLabel }) }}</span>
-              <template v-if="downloadLabel">
-                <span class="update-source__sep">·</span>
+            <div v-if="sourceLabel" class="update-source">
+              <p class="update-source__row">
+                <span>{{ t('update.metadataSource', { source: sourceLabel }) }}</span>
+              </p>
+              <p v-if="downloadLabel" class="update-source__row update-source__download">
                 <span class="update-source__label">{{ t('update.downloadAddress') }}</span>
                 <button
                   type="button"
@@ -364,8 +365,8 @@ function formatBytes(value: number): string {
                 >
                   {{ t('update.clickToCopy') }}
                 </span>
-              </template>
-            </p>
+              </p>
+            </div>
 
             <div
               v-if="status === 'downloading' || status === 'cancelling'"
@@ -647,7 +648,6 @@ function formatBytes(value: number): string {
 }
 
 .update-source {
-  position: relative;
   margin: -6px 0 0;
   color: var(--nd-text-muted);
   font-family: var(--nd-font-mono);
@@ -656,11 +656,16 @@ function formatBytes(value: number): string {
   overflow-wrap: anywhere;
 }
 
-.update-source__sep {
-  margin: 0 6px;
+.update-source__row {
+  margin: 0;
+}
+
+.update-source__download {
+  position: relative;
 }
 
 .update-source__label {
+  margin-right: 4px;
   color: var(--nd-text-muted);
 }
 
