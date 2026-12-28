@@ -2,6 +2,27 @@
 
 English is canonical; entries are generated from conventional commits by `pnpm changelog`.
 
+## v0.5.0
+
+### 🚀 Features
+
+- **settings:** Add developer mode showing an Open Devtools menu item (6ef91da)
+- **web:** Inject a Content Security Policy into production builds (577a383)
+
+### 🩹 Bug Fixes
+
+- **release:** Exclude the pages artifact from release assets (0b9d4af)
+- **update:** Bypass CDN cache when reading self-hosted channel versions (7e10d58)
+
+### 📖 Documentation
+
+- Add AGENTS.md development guidelines (5a6f403)
+
+### 🏡 Chores
+
+- **deps:** Refresh the lockfile (c3b70bf)
+
+
 ## v0.5.0-alpha.2
 
 ### 🚀 Features
