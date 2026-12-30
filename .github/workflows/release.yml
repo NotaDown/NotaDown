@@ -341,7 +341,12 @@ jobs:
     # Every release refreshes the self-hosted channels: a stable tag updates
     # latest*.yml, a prerelease tag (or the newest prerelease, for a stable
     # release) updates alpha*.yml.
-    if: startsWith(github.ref, 'refs/tags/')
+    # Explicit status check: without one GitHub applies the implicit success()
+    # to every transitive need, so a skipped or cancelled ancestor (for example
+    # after a failed-job re-run) can keep this job skipped even when publish
+    # succeeded, leaving updater/alpha.yml on the previous version for
+    # self-hosted CDN clients.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
